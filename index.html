@@ -249,8 +249,8 @@ function mountMap(slot,key,list,focus){if(!slot)return;if(!window.L){slot.innerH
    if(s.status!=="delivered"){const showLab=focus||I.level==="crit"||I.level==="warn";const mk=L.marker(A.pt,{zIndexOffset:I.level==="crit"?1000:I.level==="warn"?500:0,icon:L.divIcon({className:"",iconSize:[24,24],iconAnchor:[12,12],html:`<div class="tmk ${I.level}"><span class="c"></span>${showLab?`<b>${esc(s.code)}</b>`:""}</div>`})}).addTo(lay);
     mk.bindTooltip(`<b>${esc(s.code)}</b> · ${esc(s.product||s.cargo)}<br>${esc(s.origin)} → ${esc(s.dest)}${R.roads.length?" via "+esc(R.roads.join(", ")):""}<br>${s.last?f1(s.last.ctemp)+" °C · ":""}ETA ${dayhm(I.etaAt)}`,{direction:"top",offset:[0,-12]});if(!focus)mk.on("click",()=>location.hash="ship-"+s.id)}}
   for(const t of towns){const c=TOWNS[t]||CITIES[t];if(!c)continue;L.marker(c,{interactive:false,icon:L.divIcon({className:"",iconSize:[10,10],iconAnchor:[5,5],html:`<div class="cty"><i></i>${esc(t)}</div>`})}).addTo(lay)}
-  const sig=key+":"+list.map(s=>s.id).sort().join(",");if(bounds.length&&M.sig!==sig){M.map.fitBounds(bounds,{padding:[40,40],maxZoom:focus?9:8});M.sig=sig}
-  setTimeout(()=>M.map.invalidateSize(),50)}
+  const sig=key+":"+list.map(s=>s.id).sort().join(",");const doFit=bounds.length&&M.sig!==sig;if(doFit)M.sig=sig;
+  setTimeout(()=>{M.map.invalidateSize();if(doFit&&M.el.clientWidth>50)M.map.fitBounds(bounds,{padding:[40,40],maxZoom:focus?9:8});else if(doFit)M.sig=""},60)}
 
 // ================= state =================
 let me=null,meName="",meEmail="",role="Viewer",canWrite=false,mode="connecting";const OWNER_EMAIL="dipeshyadav987584@gmail.com";const users=new Map();let unsubS=null,unsubU=null;
