@@ -470,10 +470,10 @@ authMode(false);
 const AERR={"auth/invalid-credential":"Wrong email or password.","auth/invalid-email":"Enter a valid email address.","auth/user-not-found":"No account with this email.","auth/wrong-password":"Wrong email or password.","auth/email-already-in-use":"An account with this email already exists. Sign in instead.","auth/weak-password":"Password must be at least 6 characters.","auth/too-many-requests":"Too many attempts. Wait a minute and try again.","auth/network-request-failed":"No internet connection."};
 const amsg=(t,ok)=>{$("aMsg").textContent=t;$("aMsg").className="msg "+(ok?"ok":"err")};
 $("authForm").onsubmit=async e=>{e.preventDefault();const em=$("aEmail").value.trim(),pw=$("aPass").value,nm=$("aName").value.trim();if(!em||!pw){amsg("Enter email and password.");return}if(signup&&!nm){amsg("Enter your full name.");return}
-  $("aBtn").disabled=true;try{if(signup){const c=await F.createUserWithEmailAndPassword(F.auth,em,pw);await F.updateProfile(c.user,{displayName:nm})}else await F.signInWithEmailAndPassword(F.auth,em,pw)}catch(err){amsg(AERR[err.code]||"Could not sign in. Try again.")}finally{$("aBtn").disabled=false}};
+  $("aBtn").disabled=true;try{if(signup){const c=await F.createUserWithEmailAndPassword(F.auth,em,pw);await F.updateProfile(c.user,{displayName:nm});meName=nm;try{await F.updateDoc(F.doc(F.db,"users",c.user.uid),{name:nm})}catch(_){}}else await F.signInWithEmailAndPassword(F.auth,em,pw)}catch(err){amsg(AERR[err.code]||"Could not sign in. Try again.")}finally{$("aBtn").disabled=false}};
 $("aForgot").onclick=async()=>{const em=$("aEmail").value.trim();if(!em){amsg("Enter your email first, then click Forgot password.");return}try{await F.sendPasswordResetEmail(F.auth,em);amsg("Password reset link sent. Check your inbox.",true)}catch(err){amsg(AERR[err.code]||"Could not send reset email.")}};
 $("signOut").onclick=()=>F.signOut(F.auth);
-function applyRole(){const u=users.get(me);let r=meEmail===OWNER_EMAIL?"admin":(u?.role||"viewer");role=r[0].toUpperCase()+r.slice(1);canWrite=r==="admin"||r==="dispatcher";
+function applyRole(){const u=users.get(me);if(u?.name){meName=u.name;$("meName").textContent=meName;$("meAv").textContent=meName.split(" ").map(x=>x[0]).slice(0,2).join("").toUpperCase()}let r=meEmail===OWNER_EMAIL?"admin":(u?.role||"viewer");role=r[0].toUpperCase()+r.slice(1);canWrite=r==="admin"||r==="dispatcher";
   $("meRole").textContent=role;$("navTeam").hidden=role!=="Admin";$("newBtn").hidden=!canWrite;setLive(true,canWrite?"Live":"Live · view only")}
 route();
 (async()=>{try{const res=await fetch("model.json");if(!res.ok)throw 0;MODEL=await res.json();render()}catch(e){toast("Risk model unavailable. Temperature checks still work.","alert-triangle")}})();
@@ -481,7 +481,7 @@ F.onAuthStateChanged(F.auth,async u=>{if(unsubS){unsubS();unsubS=null}if(unsubU)
   if(!u){me=null;authMode(false);$("aPass").value="";$("auth").classList.remove("hide");icons();return}
   $("auth").classList.add("hide");me=u.uid;meEmail=(u.email||"").toLowerCase();meName=u.displayName||meEmail.split("@")[0];
   $("meName").textContent=meName;$("meAv").textContent=meName.split(" ").map(x=>x[0]).slice(0,2).join("").toUpperCase();
-  try{const ref=F.doc(F.db,"users",u.uid),sn=await F.getDoc(ref);if(!sn.exists())await F.setDoc(ref,{uid:u.uid,email:meEmail,name:meName,role:meEmail===OWNER_EMAIL?"admin":"viewer",createdAt:Date.now()});else if(!sn.data().name&&meName)await F.updateDoc(ref,{name:meName})}catch(e){console.error(e)}
+  try{const ref=F.doc(F.db,"users",u.uid),sn=await F.getDoc(ref);if(!sn.exists())await F.setDoc(ref,{uid:u.uid,email:meEmail,name:meName,role:meEmail===OWNER_EMAIL?"admin":"viewer",createdAt:Date.now()});else if(u.displayName&&sn.data().name!==u.displayName)await F.updateDoc(ref,{name:u.displayName})}catch(e){console.error(e)}
   unsubU=F.onSnapshot(F.collection(F.db,"users"),sn=>{users.clear();for(const d of sn.docs)users.set(d.id,{uid:d.id,...d.data()});applyRole();render()},e=>console.error(e));
   unsubS=F.onSnapshot(F.query(F.collection(F.db,"shipments"),F.limit(500)),sn=>{mode="db";ships.clear();for(const d of sn.docs){const x=d.data();if(x&&x.id)ships.set(x.id,x)}banner("");onData();baseline=true},
    e=>{console.error(e);setLive(false,"Disconnected");banner("Could not reach the database. Check your internet connection.")});
