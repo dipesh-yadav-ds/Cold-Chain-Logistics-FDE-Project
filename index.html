@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FDE Cold Chain · Dispatch Console</title>
+<meta name="description" content="A cold chain fleet console for refrigerated road shipments of medicines, fresh produce and frozen food. Dispatchers watch trucks on a route map, see cargo temperature, a machine-learning risk score and an estimated arrival time, handle alerts, log or simulate sensor readings, assign routes and review analytics. It looks like a fleet-management web app with a dark side menu, map, tables and gauges. Also called a reefer monitoring dashboard or freight decision engine.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="leaflet.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a shipped fleet-management product; quiet, dense, exact; colour only when a load needs attention.
+   IDEA: the dispatcher's control room: map wall, alert queue, load sheet.
+   PICTURE: the network map with trucks on their lanes; on a load, the journey bar and temperature dial.
+   COLOUR and TYPE: navy side rail, white work surface, cold blue accent; amber warning, red critical. Inter throughout.
+   LAYOUT: fixed side rail + top bar; overview grid (KPIs, map + alert queue, loads table); pages via the rail. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f9,#0a111b);--card:light-dark(#ffffff,#111b28);--ink:light-dark(#0f1a2a,#e5ecf4);--mute:light-dark(#5b6b7e,#93a4b8);--faint:light-dark(#8a98a9,#64768b);--line:light-dark(#e3e8ef,#1f2d3e);--rail:#0d1b2e;--railInk:#c9d6e6;--blue:light-dark(#1769d6,#5aa2ff);--blueSoft:light-dark(#e6f0fd,#14304f);--amber:light-dark(#b45f00,#ffb84d);--amberSoft:light-dark(#fff3e0,#3a2a12);--red:light-dark(#d02435,#ff6b75);--redSoft:light-dark(#fdecee,#3d161b);--green:light-dark(#11875a,#4fd69c);--sea:light-dark(#e6eaef,#0c1520);--land:light-dark(#fbfcfd,#15212f);--greenSoft:light-dark(#e5f6ee,#123526)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3{margin:0;line-height:1.2;text-wrap:balance;font-weight:650}h1{font-size:22px}h2{font-size:16px}h3{font-size:14px}
+button,input,select,textarea{font:inherit;color:inherit}:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ic{width:18px;height:18px;stroke-width:1.9;flex:none;vertical-align:-4px}.ic.s{width:15px;height:15px;vertical-align:-3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh;background:linear-gradient(90deg,var(--rail) 232px,transparent 232px)}
+.rail{background:var(--rail);color:var(--railInk);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;padding:16px 12px}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 18px;color:#fff}.brand .mk{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#2d8cff,#0b4fb3);display:grid;place-items:center}.brand b{display:block;font-size:15px}.brand span{font-size:12px;color:#8fa6c2}
+.nav{display:flex;flex-direction:column;gap:2px}.nav a{display:flex;gap:11px;align-items:center;padding:9px 10px;border-radius:8px;color:var(--railInk);text-decoration:none;font-weight:500;min-height:40px}.nav a:hover{background:rgba(255,255,255,.06)}.nav a[aria-current=page]{background:#1b3554;color:#fff}
+.nav .bd{margin-left:auto;background:#d02435;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px}
+.rail .grow{flex:1}.me{display:flex;gap:10px;align-items:center;padding:10px;border-top:1px solid #1e3350;margin-top:10px}.av{width:32px;height:32px;border-radius:50%;background:#2d8cff;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}.me b{display:block;color:#fff;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.me span{font-size:12px;color:#8fa6c2}
+.top{display:flex;gap:12px;align-items:center;padding:12px clamp(14px,2.4vw,28px);background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+.top .srch{flex:1;max-width:420px;position:relative}.top .srch input{width:100%;min-height:40px;border:1px solid var(--line);border-radius:9px;background:var(--bg);padding:8px 12px 8px 36px;font-size:15px}.top .srch .ic{position:absolute;left:11px;top:11px;color:var(--faint)}
+.top .sp{flex:1}.live{display:flex;gap:7px;align-items:center;font-size:13px;color:var(--mute);white-space:nowrap}.live i{width:8px;height:8px;border-radius:50%;background:#e0a100}.live.on i{background:var(--green);box-shadow:0 0 0 3px var(--greenSoft)}
+.ibtn{position:relative;width:40px;height:40px;border-radius:9px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;cursor:pointer}.ibtn .dot{position:absolute;top:5px;right:5px;min-width:17px;height:17px;border-radius:999px;background:var(--red);color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.btn{display:inline-flex;gap:7px;align-items:center;justify-content:center;min-height:38px;padding:7px 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600;white-space:nowrap}.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}.btn.dng{color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,var(--line))}.btn.sm{min-height:32px;padding:4px 10px;font-size:13px}.btn:disabled{opacity:.45;cursor:not-allowed}
+.page{padding:clamp(14px,2.4vw,28px);max-width:1480px}
+.ph{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}.ph p{margin:4px 0 0;color:var(--mute)}
+.banner{display:none;margin:0 0 14px;padding:10px 14px;border-radius:10px;background:var(--amberSoft);color:var(--ink);font-size:13px}.banner.show{display:block}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr);background:none}.top .srch{min-width:110px}.kpis{display:flex;overflow-x:auto}.kpis>*{flex:0 0 170px}.rail{position:sticky;top:0;height:auto;flex-direction:row;align-items:center;padding:8px 10px;z-index:30;gap:8px}.brand{padding:0}.brand div{display:none}.nav{flex-direction:row;overflow-x:auto}.nav a{padding:8px 10px;white-space:nowrap}.nav a span.lb{display:none}.rail .grow,.me{display:none}.top{top:52px}.top .live span{display:none}}
+</style>
+
+<style>
+.auth{position:fixed;inset:0;z-index:5000;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);background:var(--card)}.auth.hide{display:none}
+.auth .art{background:radial-gradient(circle at 30% 20%,#1d4f8f 0,#0d1b2e 60%);color:#dfe9f6;padding:48px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
+.auth .art h1{font-size:34px;line-height:1.15;color:#fff;max-width:460px}.auth .art p{color:#a9bdd6;max-width:440px;font-size:15px}
+.auth .art ul{list-style:none;padding:0;margin:24px 0 0;display:grid;gap:12px}.auth .art li{display:flex;gap:10px;align-items:center;color:#cfe0f3}
+.auth .art svg.route{position:absolute;right:-40px;bottom:-30px;width:520px;opacity:.35}
+.auth .pane{display:flex;align-items:center;justify-content:center;padding:32px}.auth form{width:min(380px,100%)}
+.auth h2{font-size:24px;margin-bottom:4px}.auth .lead{color:var(--mute);margin:0 0 22px}
+.auth label{display:block;font-weight:600;font-size:13px;margin:14px 0 5px}.auth input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:15px;background:var(--card)}
+.auth .btn{width:100%;margin-top:18px;min-height:46px;font-size:15px}.auth .sw{margin-top:16px;color:var(--mute);font-size:14px;text-align:center}.auth .sw a,.auth .lnk{color:var(--blue);cursor:pointer;font-weight:600;text-decoration:none}
+.auth .msg{min-height:20px;margin-top:12px;font-size:13px}.auth .msg.err{color:var(--red)}.auth .msg.ok{color:var(--green)}.auth .row2{display:flex;justify-content:flex-end;margin-top:8px;font-size:13px}
+.auth .note{margin-top:22px;padding:10px 12px;border-radius:9px;background:var(--bg);color:var(--mute);font-size:12.5px}
+@media(max-width:860px){.auth{grid-template-columns:minmax(0,1fr)}.auth .art{display:none}}
+.signout{background:none;border:0;color:#8fa6c2;cursor:pointer;padding:4px;margin-left:auto}.signout:hover{color:#fff}
+</style>
+<div class="auth" id="auth">
+  <div class="art">
+    <div class="brand"><div class="mk"><i data-lucide="snowflake" class="ic"></i></div><div><b>FDE Cold Chain</b><span>Freight Decision Engine</span></div></div>
+    <div><h1>Keep every temperature-sensitive load within its limits.</h1><p>Dispatch console for medicines, fresh produce and frozen food on Indian highways.</p>
+      <ul><li><i data-lucide="map-pin" class="ic"></i>Live route map of every truck</li><li><i data-lucide="thermometer" class="ic"></i>Rule-based temperature checks with instant alerts</li><li><i data-lucide="gauge" class="ic"></i>Machine-learning spoilage risk score</li><li><i data-lucide="users" class="ic"></i>Admin, dispatcher and viewer roles</li></ul></div>
+    <p style="font-size:12px">B.Sc. (Hons.) Data Science PBL project · Tribhuvan College, Nalanda University Centre, Neemrana</p>
+    <svg class="route" viewBox="0 0 520 300" fill="none"><path d="M20 260 C 120 200, 160 240, 230 170 S 360 120, 500 30" stroke="#5aa2ff" stroke-width="4" stroke-dasharray="10 10"/><circle cx="20" cy="260" r="10" fill="#5aa2ff"/><circle cx="230" cy="170" r="14" fill="#fff" stroke="#5aa2ff" stroke-width="5"/><circle cx="500" cy="30" r="10" fill="#fff"/></svg>
+  </div>
+  <div class="pane"><form id="authForm" novalidate>
+    <h2 id="aTitle">Sign in</h2><p class="lead" id="aLead">Use your work email to open the dispatch console.</p>
+    <div id="aNameRow" hidden><label for="aName">Full name</label><input id="aName" autocomplete="name" maxlength="60"></div>
+    <label for="aEmail">Email</label><input id="aEmail" type="email" autocomplete="email" required>
+    <label for="aPass">Password</label><input id="aPass" type="password" autocomplete="current-password" required minlength="6">
+    <div class="row2" id="aForgotRow"><a class="lnk" id="aForgot">Forgot password?</a></div>
+    <button class="btn pri" id="aBtn" type="submit">Sign in</button>
+    <div class="msg" id="aMsg" role="alert"></div>
+    <p class="sw" id="aSw">New to the team? <a id="aToggle">Create an account</a></p>
+    <p class="note">New accounts start as <b>Viewer</b>. The admin assigns the Dispatcher role from the Team page.</p>
+  </form></div>
+</div>
+<div class="app">
+<aside class="rail" aria-label="Main menu">
+  <div class="brand"><div class="mk"><i data-lucide="snowflake" class="ic"></i></div><div><b>FDE Cold Chain</b><span>Freight Decision Engine</span></div></div>
+  <nav class="nav" id="nav">
+    <a href="#overview" data-v="overview"><i data-lucide="layout-dashboard" class="ic"></i><span class="lb">Overview</span></a>
+    <a href="#shipments" data-v="shipments"><i data-lucide="truck" class="ic"></i><span class="lb">Shipments</span></a>
+    <a href="#alerts" data-v="alerts"><i data-lucide="bell" class="ic"></i><span class="lb">Alerts</span><span class="bd" id="navBadge" hidden></span></a>
+    <a href="#analytics" data-v="analytics"><i data-lucide="bar-chart-3" class="ic"></i><span class="lb">Analytics</span></a>
+    <a href="#team" data-v="team" id="navTeam" hidden><i data-lucide="users" class="ic"></i><span class="lb">Team</span></a>
+    <a href="#settings" data-v="settings"><i data-lucide="settings" class="ic"></i><span class="lb">Settings</span></a>
+  </nav>
+  <div class="grow"></div>
+  <div class="me"><div class="av" id="meAv">·</div><div style="min-width:0"><b id="meName">Signing in…</b><span id="meRole">—</span></div><button class="signout" id="signOut" type="button" title="Sign out" aria-label="Sign out"><i data-lucide="log-out" class="ic s"></i></button></div>
+</aside>
+<div>
+  <header class="top">
+    <label class="srch"><i data-lucide="search" class="ic"></i><input id="gsearch" type="search" placeholder="Search shipment, truck, driver, city" aria-label="Search"></label>
+    <div class="sp"></div>
+    <span class="live" id="live"><i></i><span>Connecting…</span></span>
+    <button class="ibtn" id="bell" type="button" aria-label="Alerts"><i data-lucide="bell" class="ic"></i><span class="dot" id="bellDot" hidden></span></button>
+    <button class="btn pri" id="newBtn" type="button"><i data-lucide="plus" class="ic s"></i><span>New shipment</span></button>
+  </header>
+  <main class="page" id="page"><div class="banner" id="banner"></div><div id="view"><p class="muted">Loading…</p></div></main>
+</div>
+</div>
+
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px}.cpad{padding:16px}
+.ch{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}.ch .sub{color:var(--mute);font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:16px}@media(max-width:1100px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:620px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{padding:14px 16px;display:flex;gap:12px;align-items:center;cursor:pointer;text-align:left}.kpi .ki{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:var(--blueSoft);color:var(--blue);flex:none}.kpi.r .ki{background:var(--redSoft);color:var(--red)}.kpi.a .ki{background:var(--amberSoft);color:var(--amber)}.kpi.g .ki{background:var(--greenSoft);color:var(--green)}
+.kpi b{display:block;font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}.kpi span{color:var(--mute);font-size:13px}
+.g2{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:16px;margin-bottom:16px}@media(max-width:1100px){.g2{grid-template-columns:minmax(0,1fr)}}
+.map{position:relative;height:430px}.lmap{position:absolute;inset:0;z-index:0}.dmap{position:relative;height:300px;margin-top:16px;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.leaflet-container{background:var(--sea);font:inherit}.leaflet-pane path.land{fill:none;stroke:#3d5a80;stroke-width:1.4;stroke-opacity:.55}:root[data-theme=dark] .leaflet-tile-pane{filter:brightness(.7) invert(1) contrast(.9) hue-rotate(200deg) saturate(.4)}.leaflet-pane path.inner{stroke:light-dark(#b9c6d4,#33475d);stroke-width:.8;stroke-dasharray:3 3;fill:none}
+.leaflet-pane path.rt-plan{stroke:light-dark(#8a98a9,#6b7d91);stroke-width:2.5;stroke-dasharray:6 6;fill:none}.leaflet-pane path.rt-crit{stroke:var(--red)}.leaflet-pane path.rt-warn{stroke:var(--amber)}.leaflet-pane path.rt-ok{stroke:var(--green)}.leaflet-pane path.rt-info{stroke:var(--blue)}.leaflet-pane path.rt-done{stroke:var(--faint)}.leaflet-pane path.rt{stroke-width:4;fill:none;stroke-linecap:round}
+.stl{font-size:11px;color:light-dark(#8193a7,#5f7389);font-weight:600;letter-spacing:.02em;white-space:nowrap;text-transform:uppercase;pointer-events:none}.cty{width:max-content;display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px;font-weight:600;color:var(--ink);text-shadow:0 0 3px var(--land),0 0 3px var(--land)}.cty i{width:9px;height:9px;border-radius:50%;background:var(--ink);border:2px solid var(--land);flex:none}
+.tmk{display:flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer;width:max-content}.tmk>*{flex:none}.tmk .c{width:24px;height:24px;border-radius:50%;background:var(--card);border:3px solid var(--blue);display:grid;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.25);flex:none}.tmk .c::after{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}.tmk b{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:11.5px;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}.tmk.crit{color:var(--red)}.tmk.crit .c{border-color:var(--red)}.tmk.crit b{border-color:var(--red)}.tmk.warn{color:var(--amber)}.tmk.warn .c{border-color:var(--amber)}.tmk.warn b{border-color:var(--amber)}.tmk.ok{color:var(--green)}.tmk.ok .c{border-color:var(--green)}.tmk.info{color:var(--blue)}
+.leaflet-control-attribution{font-size:10px;background:color-mix(in srgb,var(--card) 80%,transparent)!important;color:var(--mute)}.leaflet-control-attribution a{color:var(--mute)}.leaflet-bar a{background:var(--card);color:var(--ink);border-color:var(--line)}.mapnote{z-index:500}.mapnote{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--mute);background:color-mix(in srgb,var(--card) 85%,transparent);padding:3px 8px;border-radius:6px}
+.legend{display:flex;gap:12px;font-size:12px;color:var(--mute);flex-wrap:wrap}.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.feed{max-height:430px;overflow-y:auto}.al{display:flex;gap:11px;padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer}.al:hover{background:var(--bg)}.al .ai{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;flex:none}.al.crit .ai{background:var(--redSoft);color:var(--red)}.al.warn .ai{background:var(--amberSoft);color:var(--amber)}.al b{display:block}.al p{margin:2px 0 0;color:var(--mute);font-size:13px}.al .tm{margin-left:auto;font-size:12px;color:var(--faint);white-space:nowrap}
+.empty{padding:28px 16px;text-align:center;color:var(--mute)}
+.tbl{width:100%;border-collapse:collapse}.tbl th{font-size:12px;font-weight:600;color:var(--mute);text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap;background:color-mix(in srgb,var(--bg) 60%,var(--card))}.tbl td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:middle}.tbl tbody tr{cursor:pointer}.tbl tbody tr:hover{background:var(--bg)}.tbl .r{text-align:right}.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.pill{display:inline-flex;gap:5px;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}.p-ok{background:var(--greenSoft);color:var(--green)}.p-warn{background:var(--amberSoft);color:var(--amber)}.p-crit{background:var(--redSoft);color:var(--red)}.p-done{background:var(--line);color:var(--mute)}.p-info{background:var(--blueSoft);color:var(--blue)}
+.code{font-weight:650}.sub2{color:var(--mute);font-size:12px}
+.rbar{display:flex;gap:8px;align-items:center}.rbar .b{width:70px;height:6px;border-radius:4px;background:var(--line);overflow:hidden}.rbar .b i{display:block;height:100%}
+@media(max-width:700px){.stack thead{display:none}.stack tr{display:grid;padding:10px 0;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 14px 3px calc(8.5em + 14px);text-align:start!important}.stack td::before{content:attr(data-l);float:left;width:8em;margin-left:-8.5em;color:var(--mute);font-size:12px}.stack td:empty{display:none}}
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{min-height:32px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600;font-size:13px}.chips button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--line)}.toolbar select{min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:4px 8px}
+</style>
+
+<style>
+.crumb{display:flex;gap:6px;align-items:center;color:var(--mute);font-size:13px;margin-bottom:8px}.crumb a{color:var(--mute);text-decoration:none}.crumb a:hover{color:var(--ink)}
+.dhead{display:flex;flex-wrap:wrap;gap:12px 18px;justify-content:space-between;align-items:flex-start;margin-bottom:16px}.dhead h1{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.dmeta{display:flex;gap:6px 18px;flex-wrap:wrap;color:var(--mute);margin-top:6px}.dmeta span{display:inline-flex;gap:6px;align-items:center}.acts{display:flex;gap:8px;flex-wrap:wrap}
+.journey{padding:18px 20px;margin-bottom:16px}.jrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;align-items:center}.jend b{display:block;font-size:15px}.jend span{color:var(--mute);font-size:12px}.jend.r{text-align:right}
+.track{position:relative;height:36px}.track .ln{position:absolute;left:0;right:0;top:17px;height:3px;border-radius:2px;background:repeating-linear-gradient(90deg,var(--line) 0 8px,transparent 8px 14px)}.track .dn{position:absolute;left:0;top:17px;height:3px;border-radius:2px;background:var(--blue)}.track .tk{position:absolute;top:3px;width:30px;height:30px;margin-left:-15px;border-radius:50%;background:var(--card);border:2px solid var(--blue);display:grid;place-items:center;color:var(--blue)}.track .o,.track .d{position:absolute;top:12px;width:13px;height:13px;border-radius:50%;background:var(--blue);margin-left:-6px}.track .d{background:var(--card);border:3px solid var(--ink);left:100%}
+.jfacts{display:flex;gap:8px 26px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--mute)}.jfacts b{color:var(--ink);font-weight:600}
+@media(max-width:620px){.jrow{grid-template-columns:minmax(0,1fr)}.jend.r{text-align:left}}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:16px}@media(max-width:1100px){.g3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}@media(max-width:700px){.g3{grid-template-columns:minmax(0,1fr)}}
+.gauge{position:relative;height:150px}.gauge svg{position:absolute;inset:0;width:100%;height:100%}
+.gv{text-align:center;margin-top:-6px}.gv b{font-size:26px;font-variant-numeric:tabular-nums}.gv span{display:block;color:var(--mute);font-size:12px}
+.rec{padding:16px;border-left:4px solid var(--blue)}.rec.crit{border-left-color:var(--red)}.rec.warn{border-left-color:var(--amber)}.rec h3{display:flex;gap:8px;align-items:center;margin-bottom:8px}.rec p{margin:0 0 12px;color:var(--ink)}
+.facts{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mute)}.facts li{display:flex;gap:8px;align-items:center}
+.sensors{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:16px}@media(max-width:1100px){.sensors{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:560px){.sensors{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sn{padding:12px 14px}.sn .h{display:flex;gap:7px;align-items:center;color:var(--mute);font-size:12px}.sn b{display:block;font-size:18px;margin-top:4px;font-variant-numeric:tabular-nums;white-space:nowrap}.sn small{color:var(--faint);font-size:12px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:0 12px;overflow-x:auto}.tabs button{flex:none;min-height:44px;padding:8px 12px;border:0;border-bottom:2px solid transparent;background:none;cursor:pointer;font-weight:600;color:var(--mute);display:flex;gap:7px;align-items:center}.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--blue)}
+.hfig{position:relative;height:300px;margin:14px}.hfig svg{position:absolute;inset:0;width:100%;height:100%}
+.ev{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}.ev .ei{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--blueSoft);color:var(--blue)}.ev.al2 .ei{background:var(--redSoft);color:var(--red)}.ev .tm{font-size:12px;color:var(--faint);white-space:nowrap}.ev p{margin:2px 0 0;color:var(--mute);font-size:13px}
+.chat{padding:14px 16px}.log{display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto;margin-bottom:10px}.msg{padding:9px 12px;border-radius:12px;max-width:85%}.msg.u{align-self:flex-end;background:var(--blue);color:#fff}.msg.a{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}
+.ask{display:flex;gap:8px}.ask input{flex:1;min-height:40px;border:1px solid var(--line);border-radius:9px;background:var(--card);padding:8px 12px;font-size:15px}
+.qs{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.qs button{min-height:32px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:13px}
+</style>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(6,14,24,.55);display:none;align-items:flex-start;justify-content:center;padding:5vh 12px;z-index:60;overflow-y:auto}.ov.show{display:flex}
+.dlg{background:var(--card);border-radius:14px;max-width:640px;width:100%;border:1px solid var(--line);box-shadow:0 20px 60px rgba(0,0,0,.25)}.dlg .dh{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line)}.dlg .db{padding:16px 20px}.dlg .df{display:flex;gap:8px;justify-content:flex-end;padding:14px 20px;border-top:1px solid var(--line);flex-wrap:wrap}
+.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media(max-width:520px){.fg{grid-template-columns:minmax(0,1fr)}}.fg .full{grid-column:1/-1}.fg label{display:block;font-size:13px;font-weight:600;margin-bottom:4px}.fg input,.fg select,.fg textarea{width:100%;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:7px 10px;font-size:15px}.fg .hint{font-size:12px;color:var(--mute);margin-top:3px}.fg .sec{grid-column:1/-1;font-weight:650;padding-top:6px;border-top:1px solid var(--line);margin-top:4px}
+.ferr{color:var(--red);font-size:13px;margin-top:10px;min-height:1em}
+.pop{position:fixed;top:60px;right:16px;width:min(380px,calc(100vw - 24px));z-index:50;display:none}.pop.show{display:block}
+.toast{position:fixed;right:18px;bottom:18px;background:#0f1a2a;color:#fff;padding:11px 16px;border-radius:10px;font-weight:600;display:none;z-index:70;max-width:90vw;box-shadow:0 10px 30px rgba(0,0,0,.3)}.toast.show{display:flex;gap:8px;align-items:center}
+.set{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}@media(max-width:900px){.set{grid-template-columns:minmax(0,1fr)}}
+.kv2{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 14px;padding:14px 16px;font-size:13px}.kv2 dt{color:var(--mute)}.kv2 dd{margin:0}
+.intg{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}.intg .ii{width:36px;height:36px;border-radius:9px;background:var(--bg);display:grid;place-items:center;color:var(--mute);flex:none}.intg b{display:block}.intg p{margin:0;color:var(--mute);font-size:12px}.intg .pill{margin-left:auto}
+.bars .row{display:grid;grid-template-columns:120px minmax(0,1fr) 60px;gap:10px;align-items:center;padding:6px 0;font-size:13px}.bars .trk{height:10px;border-radius:5px;background:var(--line);overflow:hidden;display:flex}.bars .trk i{display:block;height:100%}.bars .v{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+<div class="ov" id="ov" role="dialog" aria-modal="true"><div class="dlg" id="dlg"></div></div>
+<div class="pop card" id="pop"></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="lucide.min.js"></script>
+<script src="leaflet.js"></script>
+<script type="module">
+import * as F from "./fb.js";
+{
+// ================= configuration =================
+const BANDS={"Medicine":{lo:2,hi:8},"Fresh Produce":{lo:2,hi:8},"Frozen Food":{lo:-25,hi:-15}};
+const NEAR=1,HIGH=2,W={traffic:.30,ambient:.20,reefer:.25,road:.10,prox:.15};
+const PROFILES=[{id:"A",name:"National Highway",dm:1.0,speed:52,tf:.70,road:.25},{id:"B",name:"City Bypass",dm:.907,speed:49.5,tf:1.0,road:.35},{id:"C",name:"State Highway",dm:1.126,speed:52.3,tf:.45,road:.45}];
+const CITIES={"Agra":[27.1767,78.0081],"Ahmedabad":[23.0225,72.5714],"Ajmer":[26.4499,74.6399],"Alwar":[27.553,76.6346],"Bhiwadi":[28.209,76.8606],"Bhopal":[23.2599,77.4126],"Chandigarh":[30.7333,76.7794],"Dehradun":[30.3165,78.0322],"Delhi":[28.6139,77.209],"Faridabad":[28.4089,77.3178],"Gurugram":[28.4595,77.0266],"Indore":[22.7196,75.8577],"Jaipur":[26.9124,75.7873],"Jodhpur":[26.2389,73.0243],"Kota":[25.2138,75.8648],"Lucknow":[26.8467,80.9462],"Ludhiana":[30.901,75.8573],"Meerut":[28.9845,77.7064],"Mumbai":[19.076,72.8777],"Nashik":[19.9975,73.7898],"Neemrana":[27.987,76.386],"Noida":[28.5355,77.391],"Pune":[18.5204,73.8567],"Rewari":[28.197,76.619],"Sonipat":[28.9931,77.0151],"Udaipur":[24.5854,73.7125]};
+const LIM={ctemp:[-40,40],amb:[-10,50],trf:[0,1],dly:[0,600],ref:[0,1]};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ic=(n,c="")=>`<i data-lucide="${n}" class="ic ${c}"></i>`;
+const f1=x=>Number(x).toFixed(1);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+let iconsQueued=false;const icons=()=>{if(iconsQueued)return;iconsQueued=true;requestAnimationFrame(()=>{iconsQueued=false;try{window.lucide&&window.lucide.createIcons()}catch(e){}})};
+
+// ================= domain logic =================
+function checkTemp(c,t){const{lo,hi}=BANDS[c];let status,sev,key,gap=0;if(t<lo){gap=lo-t;status="Below range";sev=gap>HIGH?"High":"Medium";key="out"}else if(t>hi){gap=t-hi;status="Above range";sev=gap>HIGH?"High":"Medium";key="out"}else if(Math.min(t-lo,hi-t)<=NEAR){status="Near limit";sev="Medium";key="near"}else{status="Within range";sev="Low";key="ok"}return{status,sev,key,lo,hi,gap}}
+const prox=(c,t)=>{const{lo,hi}=BANDS[c];return Math.min(Math.abs(t-(lo+hi)/2)/((hi-lo)/2),1)};
+function hav(a,b){const R=6371,r=x=>x*Math.PI/180,dl=r(b[0]-a[0]),dn=r(b[1]-a[1]),h=Math.sin(dl/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const laneKm=s=>s.distKm||roadKm(s.origin,s.dest)||180;
+function scoreRoutes(s,r){const km=laneKm(s),p=prox(s.cargo,r.ctemp),amb=Math.min(Math.max((r.amb-25)/20,0),1)*(1-r.ref);
+  const rows=PROFILES.map(x=>{const rt=Math.min(1,r.trf*x.tf),dist=Math.round(km*x.dm),base=dist/x.speed*60,time=base*(1+.8*rt)+r.dly,risk=100*(W.traffic*rt+W.ambient*amb+W.reefer*(1-r.ref)+W.road*x.road+W.prox*p);return{...x,rt,dist,time,risk}});
+  const mr=Math.max(...rows.map(x=>x.risk)),mt=Math.max(...rows.map(x=>x.time));rows.forEach(x=>x.score=.6*x.risk/mr+.4*x.time/mt);return rows.sort((a,b)=>a.score-b.score).map((x,i)=>({...x,rank:i+1}))}
+let MODEL=null;
+function predict(c,r){if(!MODEL)return null;const x=MODEL.cats.map(k=>k===c?1:0),raw={ambient_temp_c:r.amb,traffic_congestion:r.trf,estimated_delay_min:r.dly,reefer_health:r.ref,door_open_event:r.door,cargo_temp_c:r.ctemp};MODEL.num.forEach((k,j)=>x.push(Math.fround((raw[k]-MODEL.mean[j])/MODEL.scale[j])));let a=0;for(const t of MODEL.trees){let i=0;while(t.f[i]>=0)i=x[t.f[i]]<=t.t[i]?t.l[i]:t.r[i];a+=t.v[i]}return a/MODEL.trees.length}
+function simulateNext(c,last){const rnd=(a,b)=>a+Math.random()*(b-a),g=()=>{let u=0;for(let i=0;i<6;i++)u+=Math.random();return u-3},{lo,hi}=BANDS[c],m=(lo+hi)/2;
+  const amb=+Math.min(48,Math.max(5,last.amb+rnd(-1.5,1.5))).toFixed(1),trf=+Math.min(1,Math.max(0,last.trf+rnd(-.12,.12))).toFixed(2),dly=Math.round(Math.min(600,Math.max(0,last.dly+rnd(-10,20)*(.5+trf)))),ref=+Math.min(1,Math.max(.15,last.ref+rnd(-.04,.02))).toFixed(2),door=Math.random()<.15?1:0;
+  return{ctemp:+(m+.22*(1-ref)*Math.max(amb-m,0)+door*1.6+(dly/60)*(1-ref)*1.2+g()*.6).toFixed(1),amb,trf,dly,ref,door}}
+function info(s){const r=s.last,done=s.status==="delivered",km=laneKm(s),planned=s.plannedMin||km/52*60,dep=s.departAt||s.createdAt,dly=r?r.dly:0;
+  const etaAt=dep+(planned+dly)*60000,prog=done?1:Math.max(0,Math.min(.97,(Date.now()-dep)/((planned+dly)*60000)));
+  if(!r)return{t:null,p:null,level:done?"done":"info",km,etaAt,prog,dep,planned};
+  const t=checkTemp(s.cargo,r.ctemp),p=done?(s.lastProb??null):(MODEL?predict(s.cargo,r):s.lastProb??null);
+  const level=done?"done":t.key==="out"?"crit":(p!=null&&p>=.5)||t.key==="near"?"warn":"ok";return{t,p,level,km,etaAt,prog,dep,planned,late:dly>=60}}
+function factors(s,r,t){const f=[];if(t.key!=="ok")f.push(["thermometer",t.key==="out"?`Cargo ${f1(Math.abs(t.gap))} °C ${t.status==="Above range"?"above":"below"} the limit`:"Cargo within 1 °C of a limit"]);if(r.ref<.75)f.push(["snowflake",`Refrigeration unit at ${Math.round(r.ref*100)}% health`]);if(r.dly>=60)f.push(["timer",`Running ${r.dly} min behind schedule`]);if(r.door)f.push(["door-open","Unplanned door opening reported"]);if(r.trf>=.6)f.push(["traffic-cone",`Heavy traffic on lane (${r.trf.toFixed(2)})`]);if(r.amb>=35&&r.ref<.85)f.push(["sun",`High outside heat (${f1(r.amb)} °C) with reduced cooling`]);return f}
+function advice(level,t,p){if(level==="crit")return["Escalate now","Cargo temperature is outside the allowed range. Contact the driver to check the reefer set point, inform the quality team and follow the excursion procedure. This alert stands regardless of the risk score."];
+  if(p!=null&&p>=.5)return["Review this load",`Risk score is ${Math.round(p*100)}%. Check the refrigeration unit and the delay, and consider the top-ranked route.`];
+  if(t&&t.key==="near")return["Monitor closely","Temperature is close to a limit. Ask for readings more often."];return["On track","No action needed. Routine monitoring continues."]}
+
+
+// ================= road network & map =================
+const TOWNS={...CITIES,"Manesar":[28.36,76.94],"Dharuhera":[28.21,76.8],"Bawal":[28.08,76.58],"Behror":[27.89,76.29],"Kotputli":[27.7,76.2],"Shahpura":[27.39,75.96],"Dudu":[26.69,75.3],"Kishangarh":[26.59,74.86],"Beawar":[26.1,74.32],"Bhim":[25.73,74.07],"Rajsamand":[25.07,73.88],"Kherwara":[23.98,73.59],"Shamlaji":[23.69,73.39],"Himmatnagar":[23.6,72.97],"Vadodara":[22.31,73.18],"Bharuch":[21.71,72.98],"Surat":[21.17,72.83],"Vapi":[20.37,72.9],"Kundli":[28.88,77.12],"Panipat":[29.39,76.97],"Karnal":[29.69,76.99],"Kurukshetra":[29.98,76.88],"Ambala":[30.38,76.78],"Zirakpur":[30.64,76.82],"Rajpura":[30.48,76.59],"Khanna":[30.7,76.22],"Greater Noida":[28.47,77.5],"Jewar":[28.12,77.56],"Mathura":[27.49,77.67],"Shikohabad":[27.11,78.59],"Etawah":[26.78,79.02],"Kannauj":[27.06,79.92],"Unnao":[26.55,80.49],"Ramgarh":[27.58,76.81],"Nuh":[28.1,77.0],"Sohna":[28.25,77.07],"Bahadurgarh":[28.69,76.93],"Ghaziabad":[28.67,77.45],"Muzaffarnagar":[29.47,77.7],"Roorkee":[29.85,77.89],"Tonk":[26.17,75.79],"Deoli":[25.76,75.38],"Bundi":[25.44,75.64],"Bilara":[26.18,73.7],"Panvel":[18.99,73.12],"Lonavala":[18.75,73.41],"Bhiwandi":[19.3,73.06],"Igatpuri":[19.7,73.56],"Dewas":[22.97,76.05],"Sehore":[23.2,77.08],"Dausa":[26.89,76.34],"Bharatpur":[27.22,77.49],"Mahwa":[27.05,76.93]};
+const CORRIDORS=[["NH-48","Delhi","Gurugram","Manesar","Dharuhera","Bawal","Neemrana","Behror","Kotputli","Shahpura","Jaipur","Dudu","Kishangarh","Ajmer","Beawar","Bhim","Rajsamand","Udaipur","Kherwara","Shamlaji","Himmatnagar","Ahmedabad","Vadodara","Bharuch","Surat","Vapi","Mumbai"],["NH-44","Delhi","Kundli","Sonipat","Panipat","Karnal","Kurukshetra","Ambala","Zirakpur","Chandigarh"],["NH-44","Ambala","Rajpura","Khanna","Ludhiana"],["Yamuna Expressway","Delhi","Noida","Greater Noida","Jewar","Mathura","Agra"],["Agra–Lucknow Expressway","Agra","Shikohabad","Etawah","Kannauj","Unnao","Lucknow"],["NH-248A","Alwar","Ramgarh","Nuh","Sohna","Gurugram"],["KMP Expressway","Kundli","Bahadurgarh","Manesar"],["NH-334","Delhi","Ghaziabad","Meerut","Muzaffarnagar","Roorkee","Dehradun"],["NH-52","Jaipur","Tonk","Deoli","Bundi","Kota"],["NH-25","Beawar","Bilara","Jodhpur"],["Mumbai–Pune Expressway","Mumbai","Panvel","Lonavala","Pune"],["NH-160","Mumbai","Bhiwandi","Igatpuri","Nashik"],["NH-46","Indore","Dewas","Sehore","Bhopal"],["NH-21","Agra","Bharatpur","Mahwa","Dausa","Jaipur"],["NH-248A","Dausa","Alwar"],["SH","Behror","Alwar"],["NH-352","Rewari","Bawal"],["NH-919","Bhiwadi","Dharuhera"],["Mathura Road","Delhi","Faridabad"],["Gurugram–Faridabad Road","Gurugram","Faridabad"]];
+const GRAPH={};const ROADOF={};for(const[nm,...c]of CORRIDORS)for(let i=1;i<c.length;i++){const a=c[i-1],b=c[i],w=hav(TOWNS[a],TOWNS[b]);(GRAPH[a]??={})[b]=w;(GRAPH[b]??={})[a]=w;ROADOF[a+"|"+b]=ROADOF[b+"|"+a]=nm}
+const pathCache={};
+function roadPath(o,d){const k=o+"|"+d;if(pathCache[k])return pathCache[k];let res;
+  if(GRAPH[o]&&GRAPH[d]){const dist={[o]:0},prev={},seen=new Set();for(;;){let u=null,best=Infinity;for(const n in dist)if(!seen.has(n)&&dist[n]<best){best=dist[n];u=n}if(u===null||u===d)break;seen.add(u);for(const[v,w]of Object.entries(GRAPH[u])){if(dist[u]+w<(dist[v]??Infinity)){dist[v]=dist[u]+w;prev[v]=u}}}
+   if(dist[d]!=null){const t=[d];while(t[0]!==o)t.unshift(prev[t[0]]);const roads=[];for(let i=1;i<t.length;i++){const r=ROADOF[t[i-1]+"|"+t[i]];if(roads[roads.length-1]!==r)roads.push(r)}res={towns:t,pts:t.map(x=>TOWNS[x]),km:Math.round(dist[d]*1.08),mapped:true,roads}}}
+  if(!res){const A=CITIES[o]||TOWNS[o],B=CITIES[d]||TOWNS[d];res=A&&B?{towns:[o,d],pts:[A,B],km:Math.round(hav(A,B)*1.2),mapped:false,roads:[]}:{towns:[],pts:[],km:0,mapped:false,roads:[]}}
+  return pathCache[k]=res}
+const roadKm=(o,d)=>roadPath(o,d).km;
+function along(pts,f){if(pts.length<2)return{pt:pts[0],done:pts.slice()};const seg=[];let tot=0;for(let i=1;i<pts.length;i++){const l=hav(pts[i-1],pts[i]);seg.push(l);tot+=l}let want=tot*Math.max(0,Math.min(1,f));const done=[pts[0]];
+  for(let i=1;i<pts.length;i++){if(want<=seg[i-1]){const t=seg[i-1]?want/seg[i-1]:0,p=[pts[i-1][0]+(pts[i][0]-pts[i-1][0])*t,pts[i-1][1]+(pts[i][1]-pts[i-1][1])*t];done.push(p);return{pt:p,done}}want-=seg[i-1];done.push(pts[i])}return{pt:pts[pts.length-1],done}}
+let INDIA=null;const MAPS={};
+fetch("india.json").then(r=>r.ok?r.json():null).then(j=>{INDIA=j;for(const k in MAPS)addBase(MAPS[k])}).catch(()=>{});
+function addBase(M){if(!INDIA||M.base||!window.L)return;M.base=true;const toLL=g=>g.type==="Polygon"?g.coordinates.map(r=>r.map(c=>[c[1],c[0]])):g.type==="MultiPolygon"?g.coordinates.map(p=>p.map(r=>r.map(c=>[c[1],c[0]]))):[];
+  for(const g of INDIA.outline)L.polygon(toLL(g),{className:"land",interactive:false}).addTo(M.map)}
+function decodePath(str){if(!str||typeof str!=="string")return null;const p=str.split(";").map(x=>x.split(",").map(Number)).filter(a=>a.length===2&&a.every(Number.isFinite));return p.length>1?p:null}
+const encodePath=pts=>pts.map(p=>p[0].toFixed(4)+","+p[1].toFixed(4)).join(";");
+function shipPath(s){const P=decodePath(s.path);if(P)return{pts:P,towns:[s.origin,s.dest],roads:s.via?[s.via]:[],mapped:true,km:s.distKm};return roadPath(s.origin,s.dest)}
+async function osrmRoute(o,d){const A=CITIES[o],B=CITIES[d];if(!A||!B)return null;const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),8000);
+  try{const r=await fetch(`https://router.project-osrm.org/route/v1/driving/${A[1]},${A[0]};${B[1]},${B[0]}?overview=simplified&geometries=geojson`,{signal:ctl.signal});const j=await r.json();const rt=j.routes&&j.routes[0];if(!rt)return null;
+   let pts=rt.geometry.coordinates.map(([x,y])=>[y,x]);if(pts.length>400){const k=Math.ceil(pts.length/400);pts=pts.filter((p,i)=>i%k===0||i===pts.length-1)}
+   return{pts,km:Math.round(rt.distance/1000),min:Math.round(rt.duration/60*1.25)}}catch(e){return null}finally{clearTimeout(t)}}
+function mountMap(slot,key,list,focus){if(!slot)return;if(!window.L){slot.innerHTML=`<div class="empty">Map could not load.</div>`;return}
+  let M=MAPS[key];if(!M){const el=document.createElement("div");el.className="lmap";const note=document.createElement("span");note.className="mapnote";note.textContent=key==="ov"?"Road routes: OSRM · truck positions estimated (no GPS)":"Road route: OSRM · position estimated from ETA (no GPS)";
+   M=MAPS[key]={el,note,map:null,layer:null,sig:""};}
+  slot.appendChild(M.el);slot.appendChild(M.note);
+  if(!M.map){M.map=L.map(M.el,{zoomControl:true,attributionControl:true,minZoom:4,maxZoom:16,zoomSnap:.5,worldCopyJump:false,maxBounds:[[2,60],[40,105]]}).setView([27.5,77],6);M.map.attributionControl.setPrefix(false).addAttribution('Boundary: <a href="https://github.com/datameet/maps">DataMeet</a> (CC BY 4.0)');L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(M.map);addBase(M)}
+  else M.map.invalidateSize();
+  if(M.layer)M.layer.remove();const lay=M.layer=L.layerGroup().addTo(M.map);const bounds=[];const towns=new Set();
+  const ordered=[...list].sort((a,b)=>({done:-1,ok:0,info:0,warn:1,crit:2})[info(a).level]-({done:-1,ok:0,info:0,warn:1,crit:2})[info(b).level]);
+  for(const s of ordered){const R=shipPath(s);if(R.pts.length<2)continue;const I=info(s),A=along(R.pts,I.prog);
+   L.polyline(R.pts,{className:"rt-plan",interactive:false}).addTo(lay);L.polyline(A.done,{className:"rt rt-"+I.level,interactive:false}).addTo(lay);R.pts.forEach(p=>bounds.push(p));towns.add(s.origin);towns.add(s.dest);
+   
+   if(s.status!=="delivered"){const showLab=focus||I.level==="crit"||I.level==="warn";const mk=L.marker(A.pt,{zIndexOffset:I.level==="crit"?1000:I.level==="warn"?500:0,icon:L.divIcon({className:"",iconSize:[24,24],iconAnchor:[12,12],html:`<div class="tmk ${I.level}"><span class="c"></span>${showLab?`<b>${esc(s.code)}</b>`:""}</div>`})}).addTo(lay);
+    mk.bindTooltip(`<b>${esc(s.code)}</b> · ${esc(s.product||s.cargo)}<br>${esc(s.origin)} → ${esc(s.dest)}${R.roads.length?" via "+esc(R.roads.join(", ")):""}<br>${s.last?f1(s.last.ctemp)+" °C · ":""}ETA ${dayhm(I.etaAt)}`,{direction:"top",offset:[0,-12]});if(!focus)mk.on("click",()=>location.hash="ship-"+s.id)}}
+  for(const t of towns){const c=TOWNS[t]||CITIES[t];if(!c)continue;L.marker(c,{interactive:false,icon:L.divIcon({className:"",iconSize:[10,10],iconAnchor:[5,5],html:`<div class="cty"><i></i>${esc(t)}</div>`})}).addTo(lay)}
+  const sig=key+":"+list.map(s=>s.id).sort().join(",");if(bounds.length&&M.sig!==sig){M.map.fitBounds(bounds,{padding:[40,40],maxZoom:focus?9:8});M.sig=sig}
+  setTimeout(()=>M.map.invalidateSize(),50)}
+
+// ================= state =================
+let me=null,meName="",meEmail="",role="Viewer",canWrite=false,mode="connecting";const OWNER_EMAIL="dipeshyadav987584@gmail.com";const users=new Map();let unsubS=null,unsubU=null;
+const ships=new Map();let cur=null,readings=[],events=[],unsubR=null,unsubE=null,dtab="log";const names={};const chats={};let view="overview",seenAlerts=null;
+let baseline=false;let filt={status:"active",cargo:"all",q:""},alertTab="open",anCache=null;
+const nameOf=id=>id==="seed"?"System":id==="sim"?"IoT simulator":(users.get(id)?.name||(id===me?meName||"You":"Team member"));
+const toast=(m,i="check-circle-2")=>{const t=$("toast");t.innerHTML=ic(i)+`<span>${esc(m)}</span>`;t.classList.add("show");icons();clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove("show"),3000)};
+const ago=ms=>{const s=(Date.now()-ms)/1000;if(s<60)return"just now";if(s<3600)return Math.round(s/60)+" min ago";if(s<86400)return Math.round(s/3600)+" h ago";return Math.round(s/86400)+" d ago"};
+const hm=ms=>new Date(ms).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+const dayhm=ms=>{const d=new Date(ms),t=new Date();const same=d.toDateString()===t.toDateString();return(same?"Today":d.toLocaleDateString([], {day:"numeric",month:"short"}))+", "+hm(ms)};
+const dur=min=>{min=Math.round(min);return(min>=60?Math.floor(min/60)+" h ":"")+(min%60)+" min"};
+
+// ================= data layer =================
+async function put(path,data){return F.setDoc(F.doc(F.db,path),data)}
+async function patch(path,data){return F.updateDoc(F.doc(F.db,path),data)}
+async function write(fn,ok){if(!canWrite){toast("Your role is Viewer. Ask the admin for Dispatcher access.","info");return false}try{await fn();if(ok)toast(ok);return true}catch(e){console.error(e);if(e&&e.code==="permission-denied")toast("Permission denied for your role.","shield-check");else toast("Could not save. Check your connection and try again.","wifi-off");return false}}
+async function addEvent(sid,type,text){const id="e"+uid();await put(`shipments/${sid}/events/${id}`,{id,at:Date.now(),type,text,by:me||"local"})}
+async function addReading(s,r,source){const p=predict(s.cargo,r),t=checkTemp(s.cargo,r.ctemp),at=Date.now(),id="r"+uid();
+  await put(`shipments/${s.id}/readings/${id}`,{id,at,...r,prob:p==null?null:+p.toFixed(4),tstatus:t.status,source,by:source==="simulated"?"sim":(me||"local")});
+  await patch(`shipments/${s.id}`,{last:r,lastAt:at,lastProb:p==null?null:+p.toFixed(4),lastStatus:t.status});
+  if(t.key==="out")await addEvent(s.id,"alert",`Cargo at ${f1(r.ctemp)} °C, ${t.status.toLowerCase()} (${t.lo} to ${t.hi} °C).`)}
+
+// ================= alerts =================
+function alertList(){const out=[];for(const s of ships.values()){if(s.status==="delivered"||!s.last)continue;const I=info(s);if(I.level!=="crit"&&I.level!=="warn")continue;
+  const title=I.level==="crit"?`Temperature ${I.t.status.toLowerCase()}`:I.t.key==="near"?(I.p>=.5?"Near limit, high risk":"Temperature near limit"):"High risk score";
+  out.push({s,I,title,acked:!!(s.ackAt&&s.ackAt>=s.lastAt),text:`${s.code} · ${s.product||s.cargo} · ${f1(s.last.ctemp)} °C · risk ${I.p==null?"–":Math.round(I.p*100)+"%"}`})}
+  return out.sort((a,b)=>(a.I.level==="crit"?0:1)-(b.I.level==="crit"?0:1)||b.s.lastAt-a.s.lastAt)}
+function alertRow(a){return`<div class="al ${a.I.level}" data-go="${esc(a.s.id)}"><div class="ai">${ic(a.I.level==="crit"?"siren":"alert-triangle","s")}</div><div><b>${esc(a.title)}</b><p>${esc(a.text)}</p></div><span class="tm">${ago(a.s.lastAt)}</span></div>`}
+function updateBadges(){const open=alertList().filter(a=>!a.acked);const n=open.length;$("navBadge").hidden=!n;$("navBadge").textContent=n;$("bellDot").hidden=!n;$("bellDot").textContent=n;
+  const ids=new Set(open.filter(a=>a.I.level==="crit").map(a=>a.s.id+":"+a.s.lastAt));if(seenAlerts&&baseline){for(const k of ids)if(!seenAlerts.has(k)){const s=ships.get(k.split(":")[0]);if(s)toast(`New critical alert: ${s.code}`,"siren")}}seenAlerts=ids}
+$("bell").onclick=e=>{e.stopPropagation();const p=$("pop");if(p.classList.contains("show")){p.classList.remove("show");return}const open=alertList().filter(a=>!a.acked);
+  p.innerHTML=`<div class="ch"><h2>Alerts</h2><span class="sub">${open.length} open</span></div>${open.length?open.slice(0,6).map(alertRow).join(""):`<div class="empty">No open alerts.</div>`}<div style="padding:10px 16px"><a href="#alerts" class="btn sm" style="text-decoration:none">View all alerts</a></div>`;p.classList.add("show");icons()};
+document.addEventListener("click",e=>{const go=e.target.closest("[data-go]");if(go){$("pop").classList.remove("show");location.hash="ship-"+go.dataset.go;return}if(!e.target.closest("#pop"))$("pop").classList.remove("show")});
+
+// ================= router & render =================
+function route(){const h=location.hash.slice(1)||"overview";if(h.startsWith("ship-")){view="ship";openShip(h.slice(5))}else{view=["overview","shipments","alerts","analytics","settings","team"].includes(h)?h:"overview";if(view==="team"&&role!=="Admin")view="overview";closeShip()}
+  for(const a of $("nav").children)a.setAttribute("aria-current",(a.dataset.v===view||(view==="ship"&&a.dataset.v==="shipments"))?"page":"false");render();window.scrollTo(0,0)}
+window.addEventListener("hashchange",route);
+let obs=[];const observe=(el,fn)=>{const o=new ResizeObserver(fn);o.observe(el);obs.push(o)};
+function render(){obs.forEach(o=>o.disconnect());obs=[];const v=$("view");
+  ({overview:vOverview,shipments:vShipments,alerts:vAlerts,analytics:vAnalytics,settings:vSettings,team:vTeam,ship:vShip})[view](v);updateBadges();icons()}
+function onData(){if(view==="analytics")anCache=null;render()}
+$("gsearch").addEventListener("input",e=>{filt.q=e.target.value.toLowerCase();if(view!=="shipments"){location.hash="shipments";return}render()});
+$("gsearch").addEventListener("keydown",e=>{if(e.key==="Enter"&&view!=="shipments")location.hash="shipments"});
+
+function pill(I){return I.level==="crit"?`<span class="pill p-crit">Critical</span>`:I.level==="warn"?`<span class="pill p-warn">Warning</span>`:I.level==="done"?`<span class="pill p-done">Delivered</span>`:I.level==="info"?`<span class="pill p-info">Awaiting data</span>`:`<span class="pill p-ok">On track</span>`}
+function riskBar(p){if(p==null)return"–";const c=p>=.5?"var(--amber)":p>=.25?"#d4a017":"var(--green)";return`<div class="rbar"><div class="b"><i style="width:${Math.max(3,p*100).toFixed(0)}%;background:${c}"></i></div><span class="n">${p>=.995?">99":p<.005?"<1":Math.round(p*100)}%</span></div>`}
+function shipRows(list,compact){return list.map(s=>{const I=info(s);return`<tr data-go="${esc(s.id)}"><td data-l="Shipment"><span class="code">${esc(s.code)}</span><div class="sub2">${esc(s.product||s.cargo)}</div></td><td data-l="Lane">${esc(s.origin)} → ${esc(s.dest)}<div class="sub2">${esc(s.cargo)}</div></td><td data-l="Status">${pill(I)}</td><td class="r n" data-l="Cargo temp">${s.last?f1(s.last.ctemp)+" °C":"–"}</td><td data-l="Risk">${riskBar(I.p)}</td><td class="n" data-l="ETA">${s.status==="delivered"?"Delivered "+(s.deliveredAt?hm(s.deliveredAt):""):dayhm(I.etaAt)+(I.late?` <span class="sub2" style="color:var(--amber)">late</span>`:"")}</td>${compact?"":`<td data-l="Truck">${esc(s.truck||"–")}<div class="sub2">${esc(s.driver||"")}</div></td><td class="n sub2" data-l="Updated">${s.lastAt?ago(s.lastAt):"–"}</td>`}</tr>`}).join("")}
+const sortLoads=arr=>arr.sort((a,b)=>({crit:0,warn:1,ok:2,info:3,done:4})[info(a).level]-({crit:0,warn:1,ok:2,info:3,done:4})[info(b).level]||(b.lastAt||0)-(a.lastAt||0));
+
+// ---------- Overview ----------
+function vOverview(v){const all=[...ships.values()],act=all.filter(s=>s.status!=="delivered"),lv=act.map(info);const crit=lv.filter(i=>i.level==="crit").length,warn=lv.filter(i=>i.level==="warn").length,late=lv.filter(i=>i.late).length;
+  const today=new Date().toDateString(),delToday=all.filter(s=>s.status==="delivered"&&s.deliveredAt&&new Date(s.deliveredAt).toDateString()===today).length;
+  const h=new Date().getHours(),greet=h<12?"Good morning":h<17?"Good afternoon":"Good evening";const al=alertList().filter(a=>!a.acked);
+  v.innerHTML=`<div class="ph"><div><h1>${greet}${meName?", "+esc(meName.split(" ")[0]):""}</h1><p>${new Date().toLocaleDateString([], {weekday:"long",day:"numeric",month:"long"})} · ${act.length} loads on the road</p></div></div>
+  <div class="kpis">
+   <button class="card kpi" data-h="shipments"><div class="ki">${ic("truck")}</div><div><b>${act.length}</b><span>Active shipments</span></div></button>
+   <button class="card kpi r" data-h="alerts"><div class="ki">${ic("siren")}</div><div><b>${crit}</b><span>Critical alerts</span></div></button>
+   <button class="card kpi a" data-h="alerts"><div class="ki">${ic("alert-triangle")}</div><div><b>${warn}</b><span>Warnings</span></div></button>
+   <button class="card kpi a" data-h="shipments"><div class="ki">${ic("timer")}</div><div><b>${late}</b><span>Running late (≥1 h)</span></div></button>
+   <button class="card kpi g" data-h="shipments"><div class="ki">${ic("check-circle-2")}</div><div><b>${delToday}</b><span>Delivered today</span></div></button>
+  </div>
+  <div class="g2"><section class="card"><div class="ch"><h2>Live network</h2><div class="legend"><span><i style="background:var(--green)"></i>On track</span><span><i style="background:var(--amber)"></i>Warning</span><span><i style="background:var(--red)"></i>Critical</span></div></div><div class="map" id="mapSlot"></div></section>
+   <section class="card"><div class="ch"><h2>Alert queue</h2><a href="#alerts" class="sub">View all</a></div><div class="feed">${al.length?al.map(alertRow).join(""):`<div class="empty">${ic("check-circle-2")}<br>All loads within limits.</div>`}</div></section></div>
+  <section class="card"><div class="ch"><h2>Active shipments</h2><a href="#shipments" class="sub">All shipments</a></div><div class="scroll"><table class="tbl stack"><thead><tr><th>Shipment</th><th>Lane</th><th>Status</th><th class="r">Cargo temp</th><th>Risk</th><th>ETA</th></tr></thead><tbody>${act.length?shipRows(sortLoads(act).slice(0,8),true):`<tr><td colspan="6"><div class="empty">${mode==="connecting"?"Loading shipments…":"No active shipments. Create one with New shipment."}${mode!=="connecting"&&!ships.size&&role==="Admin"?`<br><br><button class="btn pri" id="seedBtn">${ic("database","s")}Load demo shipments</button>`:""}</div></td></tr>`}</tbody></table></div></section>`;
+  v.querySelectorAll("[data-h]").forEach(b=>b.onclick=()=>location.hash=b.dataset.h);if($("seedBtn"))$("seedBtn").onclick=loadDemo;mountMap($("mapSlot"),"ov",act,null)}
+// ---------- Shipments ----------
+function vShipments(v){let arr=[...ships.values()];if(filt.status==="active")arr=arr.filter(s=>s.status!=="delivered");if(filt.status==="attention")arr=arr.filter(s=>["crit","warn"].includes(info(s).level));if(filt.status==="delivered")arr=arr.filter(s=>s.status==="delivered");
+  if(filt.cargo!=="all")arr=arr.filter(s=>s.cargo===filt.cargo);if(filt.q)arr=arr.filter(s=>[s.code,s.cargo,s.product,s.origin,s.dest,s.truck,s.driver].join(" ").toLowerCase().includes(filt.q));sortLoads(arr);
+  const S=[["active","Active"],["attention","Needs attention"],["delivered","Delivered"],["all","All"]];
+  v.innerHTML=`<div class="ph"><div><h1>Shipments</h1><p>${ships.size} shipments in the system</p></div></div>
+  <section class="card"><div class="toolbar"><div class="chips" id="fs">${S.map(([k,l])=>`<button type="button" data-k="${k}" aria-pressed="${filt.status===k}">${l}</button>`).join("")}</div>
+  <select id="fc" aria-label="Cargo type"><option value="all">All cargo</option>${Object.keys(BANDS).map(c=>`<option ${filt.cargo===c?"selected":""}>${c}</option>`).join("")}</select></div>
+  <div class="scroll"><table class="tbl stack"><thead><tr><th>Shipment</th><th>Lane</th><th>Status</th><th class="r">Cargo temp</th><th>Risk</th><th>ETA</th><th>Truck / driver</th><th>Updated</th></tr></thead><tbody>${arr.length?shipRows(arr,false):`<tr><td colspan="8"><div class="empty">No shipments match these filters.</div></td></tr>`}</tbody></table></div></section>`;
+  $("fs").onclick=e=>{const b=e.target.closest("button");if(b){filt.status=b.dataset.k;render()}};$("fc").onchange=e=>{filt.cargo=e.target.value;render()}}
+
+// ---------- Alerts ----------
+function vAlerts(v){const all=alertList(),list=all.filter(a=>alertTab==="open"?!a.acked:a.acked);
+  v.innerHTML=`<div class="ph"><div><h1>Alerts</h1><p>Loads that are outside limits, near a limit or have a high risk score.</p></div></div>
+  <section class="card"><div class="toolbar"><div class="chips" id="at"><button type="button" data-k="open" aria-pressed="${alertTab==="open"}">Open (${all.filter(a=>!a.acked).length})</button><button type="button" data-k="ack" aria-pressed="${alertTab==="ack"}">Acknowledged (${all.filter(a=>a.acked).length})</button></div></div>
+  ${list.length?list.map(a=>`<div class="al ${a.I.level}" style="cursor:default"><div class="ai">${ic(a.I.level==="crit"?"siren":"alert-triangle","s")}</div><div style="flex:1"><b>${esc(a.title)} · ${esc(a.s.code)}</b><p>${esc(a.s.origin)} → ${esc(a.s.dest)} · ${esc(a.s.product||a.s.cargo)} · cargo ${f1(a.s.last.ctemp)} °C (limit ${a.I.t.lo} to ${a.I.t.hi} °C) · risk ${a.I.p==null?"–":Math.round(a.I.p*100)+"%"} · ${ago(a.s.lastAt)}</p>
+   <div class="acts" style="margin-top:8px"><button class="btn sm" data-go="${esc(a.s.id)}">${ic("chevron-right","s")}Open load</button>${a.acked?`<span class="sub2" style="align-self:center">Acknowledged ${ago(a.s.ackAt)} by ${esc(nameOf(a.s.ackBy))}</span>`:`<button class="btn sm" data-ack="${esc(a.s.id)}" ${canWrite?"":"disabled"}>${ic("check","s")}Acknowledge</button><button class="btn sm dng" data-esc="${esc(a.s.id)}" ${canWrite?"":"disabled"}>${ic("send","s")}Escalate</button>`}</div></div></div>`).join(""):`<div class="empty">${alertTab==="open"?"No open alerts. All loads are within limits.":"Nothing acknowledged yet."}</div>`}</section>`;
+  resolveNames(list.map(a=>a.s.ackBy).filter(Boolean));
+  $("at").onclick=e=>{const b=e.target.closest("button");if(b){alertTab=b.dataset.k;render()}};
+  v.querySelectorAll("[data-ack]").forEach(b=>b.onclick=()=>{const s=ships.get(b.dataset.ack);write(async()=>{await patch(`shipments/${s.id}`,{ackAt:Date.now(),ackBy:me||"local"});await addEvent(s.id,"ack","Alert acknowledged.")},`${s.code} acknowledged`)});
+  v.querySelectorAll("[data-esc]").forEach(b=>b.onclick=()=>escalateDlg(ships.get(b.dataset.esc)))}
+
+// ---------- Shipment detail ----------
+function openShip(id){if(cur===id)return;closeShip();cur=id;readings=[];events=[];dtab="log";
+  unsubR=F.onSnapshot(F.query(F.collection(F.db,`shipments/${id}/readings`),F.orderBy("at","asc"),F.limit(500)),sn=>{readings=sn.docs.map(d=>d.data());if(view==="ship")render()},e=>console.error(e));
+  unsubE=F.onSnapshot(F.query(F.collection(F.db,`shipments/${id}/events`),F.orderBy("at","desc"),F.limit(200)),sn=>{events=sn.docs.map(d=>d.data());if(view==="ship")render()},e=>console.error(e))}
+function closeShip(){if(unsubR)unsubR();if(unsubE)unsubE();unsubR=unsubE=null;cur=null}
+function resolveNames(){}
+function arc(cx,cy,r,a0,a1){const p=a=>[cx+r*Math.cos(a),cy+r*Math.sin(a)];const[x0,y0]=p(a0),[x1,y1]=p(a1);return`M${x0} ${y0} A${r} ${r} 0 ${a1-a0>Math.PI?1:0} 1 ${x1} ${y1}`}
+function tempGauge(svg,s,t){observe(svg,()=>{const Wd=svg.clientWidth,H=svg.clientHeight;if(!Wd)return;const cx=Wd/2,cy=H-14,r=Math.min(Wd/2-14,H-28),lo=t.lo-6,hi=t.hi+6,A=v=>Math.PI+(Math.min(Math.max(v,lo),hi)-lo)/(hi-lo)*Math.PI;
+  const seg=(a,b,c)=>`<path d="${arc(cx,cy,r,A(a),A(b))}" stroke="${c}" stroke-width="14" fill="none"/>`;let g=seg(lo,t.lo,"var(--redSoft)")+seg(t.lo,t.lo+NEAR,"var(--amberSoft)")+seg(t.lo+NEAR,t.hi-NEAR,"var(--greenSoft)")+seg(t.hi-NEAR,t.hi,"var(--amberSoft)")+seg(t.hi,hi,"var(--redSoft)");
+  const v=s.last.ctemp,a=A(v),c=t.key==="out"?"var(--red)":t.key==="near"?"var(--amber)":"var(--green)";g+=`<line x1="${cx}" y1="${cy}" x2="${cx+(r-4)*Math.cos(a)}" y2="${cy+(r-4)*Math.sin(a)}" stroke="${c}" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="7" fill="${c}"/>`;
+  for(const x of[t.lo,t.hi]){const b=A(x);g+=`<text x="${cx+(r+12)*Math.cos(b)}" y="${cy+(r+12)*Math.sin(b)+4}" text-anchor="middle" font-size="11" fill="var(--mute)">${x}°</text>`}svg.innerHTML=g})}
+function riskGauge(svg,p){observe(svg,()=>{const Wd=svg.clientWidth,H=svg.clientHeight;if(!Wd)return;const cx=Wd/2,cy=H-14,r=Math.min(Wd/2-14,H-28),c=p==null?"var(--line)":p>=.5?"var(--amber)":p>=.25?"#d4a017":"var(--green)";
+  svg.innerHTML=`<path d="${arc(cx,cy,r,Math.PI,2*Math.PI-.0001)}" stroke="var(--line)" stroke-width="14" fill="none" stroke-linecap="round"/>${p?`<path d="${arc(cx,cy,r,Math.PI,Math.PI+Math.max(.02,p)*Math.PI-.0001)}" stroke="${c}" stroke-width="14" fill="none" stroke-linecap="round"/>`:""}`})}
+function vShip(v){const s=ships.get(cur);if(!s){v.innerHTML=`<div class="crumb"><a href="#shipments">Shipments</a></div><div class="card empty">${mode==="connecting"?"Loading…":"Shipment not found. It may have been removed."}</div>`;return}
+  const I=info(s),done=s.status==="delivered",r=s.last,dis=canWrite?"":"disabled";
+  let html=`<div class="crumb"><a href="#shipments">Shipments</a>${ic("chevron-right","s")}<span>${esc(s.code)}</span></div>
+  <div class="dhead"><div><h1>${esc(s.code)} ${pill(I)}</h1><div class="dmeta"><span>${ic("package","s")}${esc(s.product||"")} · ${esc(s.cargo)}</span><span>${ic("truck","s")}${esc(s.truck||"–")}</span><span>${ic("user","s")}${esc(s.driver||"–")}</span>${s.route?`<span>${ic("route","s")}Route ${esc(s.route)}</span>`:""}</div></div>
+  <div class="acts">${done?`<button class="btn" id="aReopen" ${dis}>${ic("refresh-cw","s")}Reopen</button>`:`<button class="btn pri" id="aLog" ${dis}>${ic("thermometer","s")}Log reading</button><button class="btn" id="aSim" ${dis}>${ic("radio","s")}Simulate IoT reading</button><button class="btn dng" id="aEsc" ${dis}>${ic("send","s")}Escalate</button><button class="btn" id="aDel" ${dis}>${ic("flag","s")}Mark delivered</button>`}</div></div>
+  <section class="card journey"><div class="jrow"><div class="jend"><b>${esc(s.origin)}</b><span>Departed ${dayhm(I.dep)}</span></div>
+   <div class="track"><div class="ln"></div><div class="dn" style="width:${(I.prog*100).toFixed(1)}%"></div><div class="o"></div><div class="d"></div><div class="tk" style="left:${(I.prog*100).toFixed(1)}%">${ic("truck","s")}</div></div>
+   <div class="jend r"><b>${esc(s.dest)}</b><span>${done?"Delivered "+(s.deliveredAt?dayhm(s.deliveredAt):""):"ETA "+dayhm(I.etaAt)+" (est.)"}</span></div></div>
+   <div class="jfacts"><span>Distance <b>${I.km} km</b></span><span>Progress <b>${Math.round(I.prog*100)}%</b></span><span>Remaining <b>${done?0:Math.round(I.km*(1-I.prog))} km</b></span><span>Planned time <b>${dur(I.planned)}</b></span><span>Delay <b style="${r&&r.dly>=60?"color:var(--amber)":""}">${r?r.dly+" min":"–"}</b></span></div><div class="dmap" id="dmapSlot"></div></section>`;
+  if(!r){v.innerHTML=html+`<div class="card empty">No sensor reading yet. Use Log reading or Simulate IoT reading.</div>`;bindShip(s);mountMap($("dmapSlot"),"dt",[s],s);return}
+  const[at,ad]=advice(I.level,I.t,I.p),F=factors(s,r,I.t);
+  html+=`<div class="g3"><section class="card cpad"><h3>Cargo temperature</h3><div class="gauge"><svg id="tg"></svg></div><div class="gv"><b style="color:${I.t.key==="out"?"var(--red)":I.t.key==="near"?"var(--amber)":"var(--ink)"}">${f1(r.ctemp)} °C</b><span>${esc(I.t.status)} · allowed ${I.t.lo} to ${I.t.hi} °C</span></div></section>
+   <section class="card cpad"><h3>Spoilage risk score</h3><div class="gauge"><svg id="rg"></svg></div><div class="gv"><b>${I.p==null?"…":(I.p*100).toFixed(1)+"%"}</b><span>${I.p==null?"Loading model":I.p>=.5?"High":I.p>=.25?"Medium":"Low"} · Random Forest model</span></div></section>
+   <section class="card rec ${I.level}"><h3>${ic(I.level==="crit"?"siren":I.level==="warn"?"alert-triangle":"shield-check","s")}${esc(at)}</h3><p>${esc(ad)}</p>${F.length?`<b style="font-size:13px">Contributing conditions</b><ul class="facts">${F.map(([i,t])=>`<li>${ic(i,"s")}${esc(t)}</li>`).join("")}</ul>`:`<ul class="facts"><li>${ic("check","s")}No unusual conditions in the latest reading</li></ul>`}</section></div>
+  <div class="sensors">${[["sun","Outside air",f1(r.amb)+" °C",""],["snowflake","Reefer health",Math.round(r.ref*100)+"%",r.ref<.75?"Needs check":"Normal"],["door-open","Door",r.door?"Opened":"Closed",r.door?"Since last reading":""],["traffic-cone","Traffic",r.trf<.35?"Light":r.trf<.65?"Moderate":"Heavy",r.trf.toFixed(2)],["timer","Delay",r.dly+" min",""],["clock","Last reading",ago(s.lastAt),hm(s.lastAt)]].map(([i,k,b,sm])=>`<div class="card sn"><div class="h">${ic(i,"s")}${k}</div><b>${esc(b)}</b><small>${esc(sm)}</small></div>`).join("")}</div>
+  <section class="card"><div class="tabs" role="tablist">${[["log","Temperature log","activity"],["routes","Route options","route"],["activity","Activity","list"],["assistant","Assistant","message-square"]].map(([k,l,i])=>`<button role="tab" data-t="${k}" aria-selected="${dtab===k}">${ic(i,"s")}${l}</button>`).join("")}</div><div id="tb"></div></section>`;
+  v.innerHTML=html;bindShip(s);mountMap($("dmapSlot"),"dt",[s],s);tempGauge($("tg"),s,I.t);riskGauge($("rg"),I.p);
+  v.querySelector(".tabs").onclick=e=>{const b=e.target.closest("button");if(b){dtab=b.dataset.t;render()}};({log:tLog,routes:tRoutes,activity:tActivity,assistant:tAssist})[dtab]($("tb"),s)}
+function bindShip(s){const b=id=>$(id);if(b("aReopen"))b("aReopen").onclick=()=>write(async()=>{await patch(`shipments/${s.id}`,{status:"active"});await addEvent(s.id,"reopen","Shipment reopened.")},"Shipment reopened");
+  if(b("aLog"))b("aLog").onclick=()=>readingDlg(s);if(b("aSim"))b("aSim").onclick=()=>write(()=>addReading(s,simulateNext(s.cargo,s.last||{ctemp:(BANDS[s.cargo].lo+BANDS[s.cargo].hi)/2,amb:30,trf:.3,dly:10,ref:.9,door:0}),"simulated"),"IoT reading received");
+  if(b("aEsc"))b("aEsc").onclick=()=>escalateDlg(s);if(b("aDel"))b("aDel").onclick=()=>confirmDlg(`Mark ${s.code} as delivered?`,"The load will move to Delivered and stop raising alerts.","Mark delivered",()=>write(async()=>{await patch(`shipments/${s.id}`,{status:"delivered",deliveredAt:Date.now()});await addEvent(s.id,"delivered","Shipment delivered.")},`${s.code} delivered`))}
+function tLog(el,s){if(!readings.length){el.innerHTML=`<div class="empty">No readings yet.</div>`;return}const{lo,hi}=BANDS[s.cargo];
+  el.innerHTML=`<div class="hfig"><svg id="hs" role="img" aria-label="Cargo temperature and risk over time"></svg></div><div class="scroll"><table class="tbl stack"><thead><tr><th>Time</th><th class="r">Cargo</th><th>Status</th><th>Risk</th><th class="r">Outside</th><th class="r">Reefer</th><th class="r">Delay</th><th>Door</th><th>Source</th></tr></thead><tbody>
+  ${[...readings].reverse().map(r=>{const t=checkTemp(s.cargo,r.ctemp);return`<tr style="cursor:default"><td class="n" data-l="Time">${dayhm(r.at)}</td><td class="r n" data-l="Cargo">${f1(r.ctemp)} °C</td><td data-l="Status"><span class="pill ${t.key==="out"?"p-crit":t.key==="near"?"p-warn":"p-ok"}">${esc(t.status)}</span></td><td data-l="Risk">${riskBar(r.prob)}</td><td class="r n" data-l="Outside">${f1(r.amb)} °C</td><td class="r n" data-l="Reefer">${Math.round(r.ref*100)}%</td><td class="r n" data-l="Delay">${r.dly} min</td><td data-l="Door">${r.door?"Opened":"Closed"}</td><td data-l="Source">${r.source==="simulated"?ic("radio","s")+" IoT simulator":r.source==="seed"?ic("radio","s")+" Logger":ic("user","s")+" "+esc(nameOf(r.by))}</td></tr>`}).join("")}</tbody></table></div>`;
+  resolveNames(readings.map(r=>r.by));const svg=$("hs");observe(svg,()=>{const Wd=svg.clientWidth,H=svg.clientHeight;if(!Wd)return;const pl=44,pr=44,pt=24,pb=28,pw=Wd-pl-pr,ph=H-pt-pb,ts=readings.map(r=>r.at),t0=Math.min(...ts),t1=Math.max(...ts,t0+60000),tv=readings.map(r=>r.ctemp),v0=Math.min(lo-3,...tv),v1=Math.max(hi+3,...tv);
+   const X=t=>pl+(t-t0)/(t1-t0)*pw,Y=x=>pt+ph-(x-v0)/(v1-v0)*ph,Yp=x=>pt+ph-x*ph;let g=`<rect x="${pl}" y="${Y(hi)}" width="${pw}" height="${Y(lo)-Y(hi)}" fill="var(--greenSoft)" opacity=".7"/>`;
+   for(const x of[lo,hi])g+=`<line x1="${pl}" x2="${pl+pw}" y1="${Y(x)}" y2="${Y(x)}" stroke="var(--red)" stroke-dasharray="4 4" opacity=".7"/><text x="${pl-6}" y="${Y(x)+4}" text-anchor="end" font-size="11" fill="var(--mute)">${x}°</text>`;
+   for(const x of[0,.5,1])g+=`<text x="${pl+pw+6}" y="${Yp(x)+4}" font-size="11" fill="var(--amber)">${x*100}%</text>`;const rp=readings.filter(r=>r.prob!=null);if(rp.length>1)g+=`<polyline fill="none" stroke="var(--amber)" stroke-width="2" stroke-dasharray="5 4" points="${rp.map(r=>X(r.at)+","+Yp(r.prob)).join(" ")}"/>`;
+   g+=`<polyline fill="none" stroke="var(--blue)" stroke-width="2.5" points="${readings.map(r=>X(r.at)+","+Y(r.ctemp)).join(" ")}"/>`+readings.map(r=>{const k=checkTemp(s.cargo,r.ctemp).key;return`<circle cx="${X(r.at)}" cy="${Y(r.ctemp)}" r="4" fill="${k==="out"?"var(--red)":k==="near"?"var(--amber)":"var(--blue)"}"/>`}).join("");
+   const nt=Wd<520?2:5;for(let i=0;i<=nt;i++){const tt=t0+(t1-t0)*i/nt;g+=`<text x="${X(tt)}" y="${H-8}" text-anchor="${i===0?"start":i===nt?"end":"middle"}" font-size="11" fill="var(--mute)">${hm(tt)}</text>`}
+   g+=`<text x="${pl}" y="14" font-size="12" fill="var(--blue)" font-weight="600">Cargo temperature (°C)</text><text x="${pl+pw}" y="14" text-anchor="end" font-size="12" fill="var(--amber)" font-weight="600">Risk score</text>`;svg.innerHTML=g})}
+function tRoutes(el,s){const rs=scoreRoutes(s,s.last),mx=Math.max(...rs.map(r=>r.score)),done=s.status==="delivered";
+  el.innerHTML=`<div style="padding:14px 16px 0" class="sub2">Options for ${esc(s.origin)} → ${esc(s.dest)} scored on the latest reading: 60% cargo risk, 40% travel time. Lower score is better. Assigning records the dispatcher's decision and notifies nobody automatically.</div>
+  <div class="scroll"><table class="tbl stack"><thead><tr><th>Rank</th><th>Route</th><th class="r">Distance</th><th class="r">Est. time</th><th class="r">Cargo risk</th><th>Score</th><th></th></tr></thead><tbody>${rs.map(r=>`<tr style="cursor:default"><td data-l="Rank"><b>#${r.rank}</b>${r.rank===1?` <span class="pill p-info">Recommended</span>`:""}</td><td data-l="Route"><b>Route ${r.id}</b> · ${r.name}${s.route===r.id?` <span class="pill p-ok">Assigned</span>`:""}</td><td class="r n" data-l="Distance">${r.dist} km</td><td class="r n" data-l="Est. time">${dur(r.time)}</td><td class="r n" data-l="Cargo risk">${r.risk.toFixed(1)}</td><td data-l="Score"><div class="rbar"><div class="b" style="width:90px"><i style="width:${(r.score/mx*100).toFixed(0)}%;background:var(--blue)"></i></div><span class="n">${r.score.toFixed(3)}</span></div></td><td data-l="">${done||s.route===r.id?"":`<button class="btn sm ${r.rank===1?"pri":""}" data-as="${r.id}" ${canWrite?"":"disabled"}>Assign</button>`}</td></tr>`).join("")}</tbody></table></div>`;
+  el.onclick=e=>{const b=e.target.closest("[data-as]");if(!b)return;const r=rs.find(x=>x.id===b.dataset.as);write(async()=>{await patch(`shipments/${s.id}`,{route:r.id});await addEvent(s.id,"route",`Route ${r.id} (${r.name}) assigned, rank ${r.rank}, score ${r.score.toFixed(3)}.`)},`Route ${r.id} assigned`)}}
+const EV={created:["package","Shipment created"],alert:["siren","Temperature alert"],escalated:["send","Escalated"],route:["route","Route assigned"],delivered:["flag","Delivered"],reopen:["refresh-cw","Reopened"],ack:["check","Alert acknowledged"],note:["message-square","Note"]};
+function tActivity(el){const ev=[...events].sort((a,b)=>b.at-a.at);el.innerHTML=ev.length?ev.map(e=>{const[i,l]=EV[e.type]||["info",e.type];return`<div class="ev ${e.type==="alert"||e.type==="escalated"?"al2":""}"><div class="ei">${ic(i,"s")}</div><div><b>${esc(l)}</b><p>${esc(e.text)}</p></div><div class="tm">${dayhm(e.at)}<br>${esc(nameOf(e.by))}</div></div>`}).join(""):`<div class="empty">No activity yet.</div>`}
+const INT={temperature:["temperature","temp","cold","warm","range","limit","safe"],risk:["risk","score","probability","model","chance","spoil"],route:["route","road","way","fastest"],eta:["eta","arrive","arrival","reach","when","late","delay"],action:["action","what should","do now","recommend","next"],history:["history","trend","change","changed","earlier"],help:["help","hello","hi","hey"]};
+function answer(s,q){const ql=q.toLowerCase();let it="unknown";o:for(const[k,ws]of Object.entries(INT))for(const w of ws)if(new RegExp("\\b"+w+"\\b").test(ql)){it=k;break o}if(!s.last)return"No readings for this load yet.";const I=info(s),r=s.last,rs=scoreRoutes(s,r);
+  if(it==="temperature")return`${s.code} is at ${f1(r.ctemp)} °C. The allowed range for ${s.cargo} is ${I.t.lo} to ${I.t.hi} °C, so it is ${I.t.status.toLowerCase()}.`;
+  if(it==="risk")return I.p==null?"The risk model is still loading.":`Spoilage risk score is ${(I.p*100).toFixed(1)}%. ${factors(s,r,I.t).map(f=>f[1]).join("; ")||"No unusual conditions."}`;
+  if(it==="route")return`Route ${rs[0].id} (${rs[0].name}) is recommended: about ${dur(rs[0].time)}, cargo risk ${rs[0].risk.toFixed(1)}. ${s.route?"Currently assigned: Route "+s.route+".":"No route assigned yet."}`;
+  if(it==="eta")return s.status==="delivered"?"This load is already delivered.":`Estimated arrival at ${s.dest}: ${dayhm(I.etaAt)}, including ${r.dly} min of delay. About ${Math.round(I.km*(1-I.prog))} km remain (estimated, no GPS).`;
+  if(it==="action")return advice(I.level,I.t,I.p).join(". ");if(it==="history"){if(readings.length<2)return"Only one reading so far.";const a=readings[readings.length-2],b=readings[readings.length-1];return`Since ${hm(a.at)}, cargo temperature went from ${f1(a.ctemp)} to ${f1(b.ctemp)} °C.`}
+  if(it==="help")return"Ask about temperature, risk, route, ETA, next action or the trend for this load.";return"I can answer about this load's temperature, risk, route, ETA, next action and trend."}
+function tAssist(el,s){const log=chats[s.id]||=[{a:`Hi, ask me anything about ${s.code}.`}];el.innerHTML=`<div class="chat"><div class="log" id="cl">${log.map(m=>m.u?`<div class="msg u">${esc(m.u)}</div>`:`<div class="msg a">${esc(m.a)}</div>`).join("")}</div><form class="ask" id="cf"><input id="cq" placeholder="Ask about this load…" autocomplete="off" aria-label="Question"><button class="btn pri" type="submit">${ic("send","s")}</button></form><div class="qs">${["Is the temperature safe?","Why is the risk high?","When will it arrive?","Which route is best?","What should I do?"].map(x=>`<button type="button">${x}</button>`).join("")}</div></div>`;
+  const ask=q=>{if(!q.trim())return;log.push({u:q},{a:answer(s,q)});tAssist(el,s);icons();$("cq").focus()};$("cf").onsubmit=e=>{e.preventDefault();ask($("cq").value)};el.querySelector(".qs").onclick=e=>{const b=e.target.closest("button");if(b)ask(b.textContent)};$("cl").scrollTop=1e6}
+
+// ---------- Analytics ----------
+async function loadAnalytics(){if(anCache)return;anCache="loading";const rs=[];try{for(const s of ships.values()){const sn=await F.getDocs(F.query(F.collection(F.db,`shipments/${s.id}/readings`),F.limit(500)));for(const d of sn.docs)rs.push({...d.data(),sid:s.id})}anCache=rs}catch(e){console.error(e);anCache=[]}if(view==="analytics")render()}
+function vAnalytics(v){if(!Array.isArray(anCache)){v.innerHTML=`<div class="ph"><div><h1>Analytics</h1><p>Loading readings…</p></div></div>`;loadAnalytics().then(()=>{if(view==="analytics"&&Array.isArray(anCache))render()});return}
+  const rs=anCache,all=[...ships.values()],exc=rs.filter(r=>{const s=ships.get(r.sid);return s&&checkTemp(s.cargo,r.ctemp).key==="out"}),rp=rs.filter(r=>r.prob!=null),avg=rp.length?rp.reduce((a,r)=>a+r.prob,0)/rp.length:0;
+  const byC=Object.keys(BANDS).map(c=>{const ss=all.filter(s=>s.cargo===c),lv=ss.map(info);return{c,n:ss.length,crit:lv.filter(i=>i.level==="crit").length,warn:lv.filter(i=>i.level==="warn").length,ok:lv.filter(i=>i.level==="ok"||i.level==="info").length,done:lv.filter(i=>i.level==="done").length,ex:exc.filter(r=>ships.get(r.sid).cargo===c).length,rd:rs.filter(r=>ships.get(r.sid)?.cargo===c).length}});
+  const mxN=Math.max(1,...byC.map(x=>x.n)),mxE=Math.max(1,...byC.map(x=>x.rd));const buckets=[0,0,0,0];rp.forEach(r=>buckets[Math.min(3,Math.floor(r.prob*4))]++);const mxB=Math.max(1,...buckets);
+  v.innerHTML=`<div class="ph"><div><h1>Analytics</h1><p>Across ${all.length} shipments and ${rs.length} sensor readings</p></div><button class="btn" id="anR">${ic("refresh-cw","s")}Refresh</button></div>
+  <div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))"><div class="card kpi"><div class="ki">${ic("package")}</div><div><b>${all.length}</b><span>Shipments</span></div></div><div class="card kpi"><div class="ki">${ic("activity")}</div><div><b>${rs.length}</b><span>Readings logged</span></div></div><div class="card kpi r"><div class="ki">${ic("thermometer")}</div><div><b>${exc.length}</b><span>Out-of-range readings</span></div></div><div class="card kpi a"><div class="ki">${ic("gauge")}</div><div><b>${(avg*100).toFixed(1)}%</b><span>Average risk score</span></div></div></div>
+  <div class="set"><section class="card"><div class="ch"><h2>Shipments by cargo and status</h2></div><div class="cpad bars">${byC.map(x=>`<div class="row"><span>${x.c}</span><div class="trk" style="width:${x.n/mxN*100}%">${[["crit","var(--red)"],["warn","var(--amber)"],["ok","var(--green)"],["done","var(--faint)"]].map(([k,c])=>x[k]?`<i style="width:${x[k]/x.n*100}%;background:${c}"></i>`:"").join("")}</div><span class="v">${x.n}</span></div>`).join("")}<div class="legend" style="margin-top:8px"><span><i style="background:var(--red)"></i>Critical</span><span><i style="background:var(--amber)"></i>Warning</span><span><i style="background:var(--green)"></i>On track</span><span><i style="background:var(--faint)"></i>Delivered</span></div></div></section>
+  <section class="card"><div class="ch"><h2>Out-of-range readings by cargo</h2></div><div class="cpad bars">${byC.map(x=>`<div class="row"><span>${x.c}</span><div class="trk"><i style="width:${x.rd/mxE*100}%;background:var(--blueSoft)"></i></div><span class="v">${x.ex} / ${x.rd}</span></div>`).join("")}<p class="sub2">Out-of-range readings / all readings for that cargo.</p></div></section>
+  <section class="card"><div class="ch"><h2>Risk score distribution</h2><span class="sub">all readings</span></div><div class="cpad bars">${["0–25%","25–50%","50–75%","75–100%"].map((l,i)=>`<div class="row"><span>${l}</span><div class="trk"><i style="width:${buckets[i]/mxB*100}%;background:${i>=2?"var(--amber)":"var(--green)"}"></i></div><span class="v">${buckets[i]}</span></div>`).join("")}</div></section>
+  <section class="card"><div class="ch"><h2>Risk model</h2><span class="pill p-ok">Active</span></div><dl class="kv2"><dt>Algorithm</dt><dd>Random Forest classifier, 300 trees</dd><dt>Inputs</dt><dd>Cargo type, cargo temp, outside temp, traffic, delay, reefer health, door event</dd><dt>Training data</dt><dd>6,000 simulated shipments (75% train / 25% test)</dd><dt>Test results</dt><dd>Accuracy 94.5% · Precision 92.4% · Recall 93.5% · ROC-AUC 0.988</dd><dt>Runs</dt><dd>In the browser, on every new reading</dd></dl></section></div>`;
+  $("anR").onclick=()=>{anCache=null;render()}}
+
+// ---------- Settings ----------
+function vSettings(v){const intg=[["thermometer","Temperature loggers / IoT sensors","Readings come from manual entry or the IoT simulator."],["satellite","GPS tracking","Truck position and ETA are estimated from departure time."],["traffic-cone","Traffic feed","Traffic level is entered with each reading."],["cloud-sun","Weather feed","Outside temperature is entered with each reading."]];
+  v.innerHTML=`<div class="ph"><div><h1>Settings</h1><p>Configuration for this workspace</p></div></div><div class="set">
+  <section class="card"><div class="ch"><h2>Temperature profiles</h2><span class="sub">Set by admin</span></div><div class="scroll"><table class="tbl"><thead><tr><th>Cargo type</th><th class="r">Min</th><th class="r">Max</th><th class="r">Warning margin</th></tr></thead><tbody>${Object.entries(BANDS).map(([c,b])=>`<tr style="cursor:default"><td>${c}</td><td class="r n">${b.lo} °C</td><td class="r n">${b.hi} °C</td><td class="r n">${NEAR} °C</td></tr>`).join("")}</tbody></table></div><p class="sub2" style="padding:0 16px 14px">Default profiles. Each product should use the range on its label or quality procedure.</p></section>
+  <section class="card"><div class="ch"><h2>Team and access</h2></div><dl class="kv2"><dt>Signed in as</dt><dd>${esc(meName||"–")}</dd><dt>Your role</dt><dd><span class="pill ${role==="Viewer"?"p-done":"p-info"}">${role}</span></dd><dt>Admin</dt><dd>Full access, manages team roles and demo data.</dd><dt>Dispatcher</dt><dd>Creates loads, logs readings, assigns routes, handles alerts.</dd><dt>Viewer</dt><dd>Read-only access. Every new account starts here; the admin changes roles on the Team page.</dd></dl></section>
+  <section class="card"><div class="ch"><h2>Route profiles</h2></div><div class="scroll"><table class="tbl"><thead><tr><th>Route</th><th class="r">Distance factor</th><th class="r">Avg speed</th><th class="r">Traffic exposure</th><th class="r">Road risk</th></tr></thead><tbody>${PROFILES.map(p=>`<tr style="cursor:default"><td>Route ${p.id} · ${p.name}</td><td class="r n">×${p.dm.toFixed(2)}</td><td class="r n">${p.speed} km/h</td><td class="r n">${p.tf}</td><td class="r n">${p.road}</td></tr>`).join("")}</tbody></table></div></section>
+  <section class="card"><div class="ch"><h2>Integrations</h2></div>${intg.map(([i,n,d])=>`<div class="intg"><div class="ii">${ic(i)}</div><div><b>${n}</b><p>${d}</p></div><span class="pill p-done">Not connected</span></div>`).join("")}<div class="intg"><div class="ii">${ic("database")}</div><div><b>Cloud database</b><p>Google Firebase Firestore, Mumbai region. Live sync for the whole team.</p></div><span class="pill p-ok">Connected</span></div><div class="intg"><div class="ii">${ic("map-pin")}</div><div><b>Maps and road routing</b><p>OpenStreetMap tiles; road routes from OSRM when a shipment is booked.</p></div><span class="pill p-ok">Connected</span></div><div class="intg" style="border:0"><div class="ii">${ic("shield-check")}</div><div><b>Sign-in</b><p>Firebase Authentication, email and password.</p></div><span class="pill p-ok">Connected</span></div></section>${role==="Admin"?`<section class="card"><div class="ch"><h2>Demo data</h2><span class="sub">Admin only</span></div><div class="cpad"><p class="sub2" style="margin-top:0">Loads 9 sample shipments on North Indian lanes with readings and activity, timed to the current hour. Existing demo shipments with the same codes are replaced.</p><button class="btn" id="seedBtn2">${ic("database","s")}Load demo shipments</button></div></section>`:""}</div>`;if($("seedBtn2"))$("seedBtn2").onclick=loadDemo}
+
+// ---------- Team (admin) ----------
+function vTeam(v){const list=[...users.values()].sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));const R=["admin","dispatcher","viewer"];
+  v.innerHTML=`<div class="ph"><div><h1>Team</h1><p>${list.length} member${list.length===1?"":"s"} · new sign-ups start as Viewer</p></div></div>
+  <section class="card"><div class="scroll"><table class="tbl stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th></tr></thead><tbody>${list.map(u=>`<tr style="cursor:default"><td data-l="Name"><div style="display:flex;gap:10px;align-items:center"><div class="av" style="width:28px;height:28px;font-size:11px">${esc((u.name||"?").split(" ").map(x=>x[0]).slice(0,2).join("").toUpperCase())}</div><b>${esc(u.name||"")}</b>${u.uid===me?` <span class="pill p-info">You</span>`:""}</div></td><td data-l="Email">${esc(u.email||"")}</td><td data-l="Role">${u.email===OWNER_EMAIL?`<span class="pill p-info">Admin (owner)</span>`:`<select data-uid="${esc(u.uid)}" style="min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:4px 8px">${R.map(r=>`<option value="${r}" ${u.role===r?"selected":""}>${r[0].toUpperCase()+r.slice(1)}</option>`).join("")}</select>`}</td><td class="n sub2" data-l="Joined">${u.createdAt?dayhm(u.createdAt):"–"}</td></tr>`).join("")}</tbody></table></div></section>
+  <p class="sub2" style="margin-top:12px">To add a dispatcher: ask them to open this website and choose “Create an account”. They appear here as Viewer; change their role to Dispatcher.</p>`;
+  v.querySelectorAll("select[data-uid]").forEach(sel=>sel.onchange=async()=>{const u=users.get(sel.dataset.uid);try{await F.updateDoc(F.doc(F.db,"users",u.uid),{role:sel.value});toast(`${u.name||u.email} is now ${sel.value}`)}catch(e){toast("Could not change role.","alert-triangle");render()}})}
+
+// ================= dialogs =================
+function dlg(title,body,foot){$("dlg").innerHTML=`<div class="dh"><h2>${title}</h2><button class="ibtn" id="dx" aria-label="Close" style="width:34px;height:34px">${ic("x","s")}</button></div><div class="db">${body}</div><div class="df">${foot}</div>`;$("ov").classList.add("show");$("dx").onclick=closeDlg;icons();const f=$("dlg").querySelector("input,select,textarea");if(f)f.focus()}
+function closeDlg(){$("ov").classList.remove("show")}$("ov").onclick=e=>{if(e.target===$("ov"))closeDlg()};document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeDlg();$("pop").classList.remove("show")}});
+const fi=(id,l,a,v,h="")=>`<div><label for="${id}">${l}</label><input id="${id}" ${a} value="${esc(v)}">${h?`<div class="hint">${h}</div>`:""}</div>`;
+const rFields=r=>fi("fct","Cargo temperature (°C)",'type="number" step="0.1" inputmode="decimal"',r.ctemp)+fi("fam","Outside temperature (°C)",'type="number" step="0.5"',r.amb)+fi("frf","Reefer health (%)",'type="number" step="1" min="0" max="100"',Math.round(r.ref*100),"From the unit's diagnostics, 100 = fully healthy")+fi("fdl","Delay (min)",'type="number" step="5" min="0"',r.dly)+`<div><label for="ftr">Traffic</label><select id="ftr">${[["0.15","Light"],["0.45","Moderate"],["0.8","Heavy"],["1","Standstill"]].map(([x,l])=>`<option value="${x}" ${Math.abs(r.trf-x)<.16?"selected":""}>${l}</option>`).join("")}</select></div><div><label for="fdr">Door opened since last reading?</label><select id="fdr"><option value="0" ${r.door?"":"selected"}>No</option><option value="1" ${r.door?"selected":""}>Yes</option></select></div>`;
+function readR(){const n=id=>{const x=$(id).value.trim();return x===""?NaN:Number(x)};const r={ctemp:n("fct"),amb:n("fam"),trf:n("ftr"),dly:Math.round(n("fdl")),ref:n("frf")/100,door:+$("fdr").value};const L={ctemp:"Cargo temperature",amb:"Outside temperature",trf:"Traffic",dly:"Delay",ref:"Reefer health"},e=[];
+  for(const k in LIM){const[a,b]=LIM[k];if(!Number.isFinite(r[k]))e.push(`${L[k]} is required.`);else if(r[k]<a||r[k]>b)e.push(k==="ref"?"Reefer health must be 0 to 100%.":`${L[k]} must be between ${a} and ${b}.`)}return[r,e]}
+function readingDlg(s){const r=s.last||{ctemp:(BANDS[s.cargo].lo+BANDS[s.cargo].hi)/2,amb:30,trf:.3,dly:0,ref:.95,door:0};dlg(`Log reading · ${esc(s.code)}`,`<p class="sub2" style="margin-top:0">Values from the data logger or reported by the driver.</p><div class="fg">${rFields(r)}</div><div class="ferr" id="fe"></div>`,`<button class="btn" id="c0">Cancel</button><button class="btn pri" id="c1">Save reading</button>`);
+  $("c0").onclick=closeDlg;$("c1").onclick=async()=>{const[rr,e]=readR();if(e.length){$("fe").textContent=e.join(" ");return}closeDlg();await write(()=>addReading(s,rr,"manual"),"Reading saved")}}
+function escalateDlg(s){dlg(`Escalate ${esc(s.code)}`,`<div class="fg"><div class="full"><label for="et">Escalate to</label><select id="et"><option>Quality assurance team</option><option>Fleet maintenance</option><option>Customer service</option><option>Operations manager</option></select></div><div class="full"><label for="en">Note</label><textarea id="en" rows="3" maxlength="400" placeholder="What happened and what you asked them to do"></textarea></div></div><div class="ferr" id="fe"></div>`,`<button class="btn" id="c0">Cancel</button><button class="btn pri" id="c1" style="background:var(--red);border-color:var(--red)">Escalate</button>`);
+  $("c0").onclick=closeDlg;$("c1").onclick=async()=>{const t=$("en").value.trim();if(!t){$("fe").textContent="Add a short note.";return}const to=$("et").value;closeDlg();await write(async()=>{await addEvent(s.id,"escalated",`To ${to}: ${t}`);await patch(`shipments/${s.id}`,{ackAt:Date.now(),ackBy:me||"local"})},"Escalation recorded")}}
+function confirmDlg(t,b,l,fn){dlg(esc(t),`<p style="margin:0">${esc(b)}</p>`,`<button class="btn" id="c0">Cancel</button><button class="btn pri" id="c1">${esc(l)}</button>`);$("c0").onclick=closeDlg;$("c1").onclick=()=>{closeDlg();fn()}}
+function nextCode(){let m=2040;for(const s of ships.values()){const n=parseInt(String(s.code).replace(/\D/g,""),10);if(n>m)m=n}return"SHP-"+(m+1)}
+$("newBtn").onclick=()=>{if(!canWrite){toast("Your role is view-only.","info");return}const cs=Object.keys(CITIES),now=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
+  dlg("New shipment",`<div class="fg"><div><label for="ncg">Cargo type</label><select id="ncg">${Object.keys(BANDS).map(c=>`<option>${c}</option>`).join("")}</select></div>${fi("npr","Product",'maxlength="60" placeholder="e.g. Insulin vials"',"")}
+   <div><label for="nor">Origin</label><select id="nor">${cs.map(c=>`<option ${c==="Neemrana"?"selected":""}>${c}</option>`).join("")}</select></div><div><label for="nde">Destination</label><select id="nde">${cs.map(c=>`<option ${c==="Jaipur"?"selected":""}>${c}</option>`).join("")}</select></div>
+   ${fi("ntk","Truck number",'maxlength="20" placeholder="e.g. RJ14 GB 4521"',"")}${fi("ndr","Driver",'maxlength="40" placeholder="Full name"',"")}${fi("ndp","Departure",'type="datetime-local"',now)}<div><label>Lane</label><div id="lane" class="hint" style="margin-top:10px;font-size:13px"></div></div>
+   <div class="sec">First reading</div>${rFields({ctemp:5,amb:30,trf:.3,dly:0,ref:.95,door:0})}</div><div class="ferr" id="fe"></div>`,`<button class="btn" id="c0">Cancel</button><button class="btn pri" id="c1">Create shipment</button>`);
+  const lane=()=>{const a=$("nor").value,b=$("nde").value;if(a===b){$("lane").textContent="Choose two different cities.";return}const P=roadPath(a,b),km=roadKm(a,b);$("lane").textContent=`${km} km · about ${dur(km/52*60)}${P.mapped?" via "+P.towns.slice(1,-1).slice(0,3).join(", "):" (direct line, route not mapped)"}`};lane();$("nor").onchange=$("nde").onchange=lane;
+  $("ncg").onchange=()=>{const{lo,hi}=BANDS[$("ncg").value];$("fct").value=(lo+hi)/2};$("c0").onclick=closeDlg;
+  $("c1").onclick=async()=>{const[r,e]=readR(),v=id=>$(id).value.trim(),o=v("nor"),d=v("nde"),dep=new Date(v("ndp")).getTime();if(o===d)e.unshift("Origin and destination must differ.");if(!v("npr"))e.unshift("Product is required.");if(!v("ntk"))e.push("Truck number is required.");if(!Number.isFinite(dep))e.push("Departure time is required.");if(e.length){$("fe").textContent=e.join(" ");return}
+   const $b=$("c1");$b.disabled=true;$b.textContent="Planning route…";const OR=await osrmRoute(o,d),G=roadPath(o,d),km=OR?OR.km:roadKm(o,d),id="s"+uid(),s={id,code:nextCode(),cargo:v("ncg"),product:v("npr"),origin:o,dest:d,truck:v("ntk").toUpperCase(),driver:v("ndr"),status:"active",createdAt:Date.now(),createdBy:me||"local",departAt:dep,distKm:km,plannedMin:OR?OR.min:Math.round(km/52*60),path:encodePath(OR?OR.pts:G.pts),via:OR?"road route (OSRM)":(G.roads.join(", ")||"direct"),route:null,last:null,lastAt:null,lastProb:null,lastStatus:null};
+   closeDlg();const ok=await write(async()=>{await put(`shipments/${id}`,s);ships.set(id,s);await addEvent(id,"created",`${s.code} booked: ${s.product}, ${o} → ${d}, truck ${s.truck}.`);await addReading(s,r,"manual")},`${s.code} created`);if(ok)location.hash="ship-"+id}};
+
+// ================= demo data =================
+async function loadDemo(){if(role!=="Admin")return;const btns=[$("seedBtn"),$("seedBtn2")].filter(Boolean);btns.forEach(b=>{b.disabled=true;b.textContent="Loading demo data…"});
+  try{const r=await fetch("demo.json");const docs=await r.json();const latest=Math.max(...docs.filter(([p])=>p.includes("/readings/")).map(([,d])=>d.at));const shift=Date.now()-3*60000-latest;
+   const shiftDoc=d=>{const x=JSON.parse(JSON.stringify(d));for(const k of["at","createdAt","departAt","lastAt","deliveredAt"])if(typeof x[k]==="number")x[k]+=shift;return x};
+   const shipsIn=docs.filter(([p])=>p.split("/").length===2);
+   for(const[p,d]of shipsIn){const OR=await osrmRoute(d.origin,d.dest);if(OR){d.path=encodePath(OR.pts);d.distKm=OR.km;d.plannedMin=OR.min;d.via="road route (OSRM)"}else{const G=roadPath(d.origin,d.dest);d.path=encodePath(G.pts);d.via=G.roads.join(", ")}}
+   for(let i=0;i<docs.length;i+=400){const b=F.writeBatch(F.db);for(const[p,d]of docs.slice(i,i+400))b.set(F.doc(F.db,p),shiftDoc(d));await b.commit()}
+   toast("Demo shipments loaded");anCache=null}catch(e){console.error(e);toast("Could not load demo data.","alert-triangle")}finally{btns.forEach(b=>{b.disabled=false;b.textContent="Load demo shipments"})}}
+
+// ================= auth & start =================
+const setLive=(on,t)=>{$("live").className="live"+(on?" on":"");$("live").querySelector("span").textContent=t};
+const banner=t=>{$("banner").textContent=t;$("banner").classList.toggle("show",!!t)};
+let signup=false;
+function authMode(up){signup=up;$("aTitle").textContent=up?"Create your account":"Sign in";$("aLead").textContent=up?"Join your team's dispatch console.":"Use your work email to open the dispatch console.";$("aNameRow").hidden=!up;$("aForgotRow").hidden=up;$("aBtn").textContent=up?"Create account":"Sign in";$("aPass").autocomplete=up?"new-password":"current-password";$("aSw").innerHTML=up?'Already have an account? <a id="aToggle">Sign in</a>':'New to the team? <a id="aToggle">Create an account</a>';$("aToggle").onclick=()=>authMode(!signup);$("aMsg").textContent=""}
+authMode(false);
+const AERR={"auth/invalid-credential":"Wrong email or password.","auth/invalid-email":"Enter a valid email address.","auth/user-not-found":"No account with this email.","auth/wrong-password":"Wrong email or password.","auth/email-already-in-use":"An account with this email already exists. Sign in instead.","auth/weak-password":"Password must be at least 6 characters.","auth/too-many-requests":"Too many attempts. Wait a minute and try again.","auth/network-request-failed":"No internet connection."};
+const amsg=(t,ok)=>{$("aMsg").textContent=t;$("aMsg").className="msg "+(ok?"ok":"err")};
+$("authForm").onsubmit=async e=>{e.preventDefault();const em=$("aEmail").value.trim(),pw=$("aPass").value,nm=$("aName").value.trim();if(!em||!pw){amsg("Enter email and password.");return}if(signup&&!nm){amsg("Enter your full name.");return}
+  $("aBtn").disabled=true;try{if(signup){const c=await F.createUserWithEmailAndPassword(F.auth,em,pw);await F.updateProfile(c.user,{displayName:nm})}else await F.signInWithEmailAndPassword(F.auth,em,pw)}catch(err){amsg(AERR[err.code]||"Could not sign in. Try again.")}finally{$("aBtn").disabled=false}};
+$("aForgot").onclick=async()=>{const em=$("aEmail").value.trim();if(!em){amsg("Enter your email first, then click Forgot password.");return}try{await F.sendPasswordResetEmail(F.auth,em);amsg("Password reset link sent. Check your inbox.",true)}catch(err){amsg(AERR[err.code]||"Could not send reset email.")}};
+$("signOut").onclick=()=>F.signOut(F.auth);
+function applyRole(){const u=users.get(me);let r=meEmail===OWNER_EMAIL?"admin":(u?.role||"viewer");role=r[0].toUpperCase()+r.slice(1);canWrite=r==="admin"||r==="dispatcher";
+  $("meRole").textContent=role;$("navTeam").hidden=role!=="Admin";$("newBtn").hidden=!canWrite;setLive(true,canWrite?"Live":"Live · view only")}
+route();
+(async()=>{try{const res=await fetch("model.json");if(!res.ok)throw 0;MODEL=await res.json();render()}catch(e){toast("Risk model unavailable. Temperature checks still work.","alert-triangle")}})();
+F.onAuthStateChanged(F.auth,async u=>{if(unsubS){unsubS();unsubS=null}if(unsubU){unsubU();unsubU=null}closeShip();ships.clear();users.clear();
+  if(!u){me=null;authMode(false);$("aPass").value="";$("auth").classList.remove("hide");icons();return}
+  $("auth").classList.add("hide");me=u.uid;meEmail=(u.email||"").toLowerCase();meName=u.displayName||meEmail.split("@")[0];
+  $("meName").textContent=meName;$("meAv").textContent=meName.split(" ").map(x=>x[0]).slice(0,2).join("").toUpperCase();
+  try{const ref=F.doc(F.db,"users",u.uid),sn=await F.getDoc(ref);if(!sn.exists())await F.setDoc(ref,{uid:u.uid,email:meEmail,name:meName,role:meEmail===OWNER_EMAIL?"admin":"viewer",createdAt:Date.now()});else if(!sn.data().name&&meName)await F.updateDoc(ref,{name:meName})}catch(e){console.error(e)}
+  unsubU=F.onSnapshot(F.collection(F.db,"users"),sn=>{users.clear();for(const d of sn.docs)users.set(d.id,{uid:d.id,...d.data()});applyRole();render()},e=>console.error(e));
+  unsubS=F.onSnapshot(F.query(F.collection(F.db,"shipments"),F.limit(500)),sn=>{mode="db";ships.clear();for(const d of sn.docs){const x=d.data();if(x&&x.id)ships.set(x.id,x)}banner("");onData();baseline=true},
+   e=>{console.error(e);setLive(false,"Disconnected");banner("Could not reach the database. Check your internet connection.")});
+  applyRole();render()});
+setInterval(()=>{if(view==="overview"||view==="shipments")render()},60000);
+}
+</script>
+</body>
+</html>
